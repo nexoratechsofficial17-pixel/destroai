@@ -50,14 +50,14 @@ function ChatView({ id }: { id: string }) {
       if (mode === "send" && content) setOptimistic({ id: "pending", role: "user", content });
       if (mode === "regenerate") {
         qc.setQueryData(messagesQuery(id).queryKey, (old) => {
-          if (!old?.length || old[old.length - 1].role !== "assistant") return old;
+          if (!old?.length || old[old.length - 1]?.role !== "assistant") return old;
           return old.slice(0, -1);
         });
       }
       try {
         await streamReply({
           conversationId: id,
-          content,
+          ...(content !== undefined ? { content } : {}),
           mode,
           model: tier,
           signal: ac.signal,
@@ -104,13 +104,13 @@ function ChatView({ id }: { id: string }) {
     if (!text) return;
     setEditing(null);
     const { data: m } = await supabase.from("messages").select("created_at").eq("id", msg.id).single();
-    if (!m) return toast.error("Couldn't edit that message.");
+    if (!m) { toast.error("Couldn't edit that message."); return; }
     const { error: delErr } = await supabase
       .from("messages")
       .delete()
       .eq("conversation_id", id)
       .gte("created_at", m.created_at);
-    if (delErr) return toast.error("Couldn't edit that message.");
+    if (delErr) { toast.error("Couldn't edit that message."); return; }
     qc.setQueryData(messagesQuery(id).queryKey, (old) => old?.filter((x) => x.created_at < m.created_at));
     run("send", text);
   }
@@ -125,7 +125,7 @@ function ChatView({ id }: { id: string }) {
 
   const list: Msg[] = [...(messages ?? []), ...(optimistic ? [optimistic] : [])];
   const lastAssistantIdx = (() => {
-    for (let i = list.length - 1; i >= 0; i--) if (list[i].role === "assistant") return i;
+    for (let i = list.length - 1; i >= 0; i--) if (list[i]?.role === "assistant") return i;
     return -1;
   })();
 
