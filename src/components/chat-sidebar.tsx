@@ -41,14 +41,14 @@ export function ChatSidebar({ onNavigate }: { onNavigate?: () => void }) {
 
   async function update(id: string, patch: { title?: string; pinned?: boolean }) {
     const { error } = await supabase.from("conversations").update(patch).eq("id", id);
-    if (error) return toast.error("Couldn't update that chat.");
+    if (error) { toast.error("Couldn't update that chat."); return; }
     qc.invalidateQueries({ queryKey: ["conversations"] });
   }
 
   async function remove(id: string) {
     const { error } = await supabase.from("conversations").delete().eq("id", id);
     setDeleting(null);
-    if (error) return toast.error("Couldn't delete that chat.");
+    if (error) { toast.error("Couldn't delete that chat."); return; }
     qc.invalidateQueries({ queryKey: ["conversations"] });
     if (params.id === id) navigate({ to: "/chat" });
     toast.success("Chat deleted");

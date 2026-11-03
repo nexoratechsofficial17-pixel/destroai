@@ -97,9 +97,10 @@ export const Route = createFileRoute("/api/chat")({
         const trimmed: typeof history = [];
         let budget = 120000;
         for (let i = history.length - 1; i >= 0; i--) {
-          budget -= history[i].content.length;
+          const h = history[i]!;
+          budget -= h.content.length;
           if (budget < 0 && trimmed.length) break;
-          trimmed.unshift(history[i]);
+          trimmed.unshift(h);
         }
 
         let system = SYSTEM;
@@ -115,7 +116,7 @@ export const Route = createFileRoute("/api/chat")({
         let stream;
         try {
           stream = await streamChatCompletion(
-            { model: MODEL_TIERS[tier].slug, messages, stream: true },
+            { model: MODEL_TIERS[tier].slug, messages },
             { signal: request.signal },
           );
         } catch (e) {

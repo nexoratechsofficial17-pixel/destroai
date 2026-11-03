@@ -26,11 +26,11 @@ function ResetPassword() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    if (password.length < 8) return toast.error("Password must be at least 8 characters.");
+    if (password.length < 8) { toast.error("Password must be at least 8 characters."); return; }
     setBusy(true);
     const { error } = await supabase.auth.updateUser({ password });
     setBusy(false);
-    if (error) return toast.error(error.message || "The reset link may have expired. Request a new one.");
+    if (error) { toast.error(error.message || "The reset link may have expired. Request a new one."); return; }
     toast.success("Password updated.");
     navigate({ to: "/chat" });
   }
