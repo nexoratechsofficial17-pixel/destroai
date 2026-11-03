@@ -1,0 +1,52 @@
+import { supabase } from "@/integrations/supabase/client";
+import type { ModelTier } from "./models";
+
+/** Streams an assistant reply. Calls onText with each new chunk. Throws Error with a friendly message. */
+export async function streamReply(opts: {
+  conversationId: string;
+  content?: string;
+  mode: "send" | "regenerate";
+  model: ModelTier;
+  signal: AbortSignal;
+  onText: (t: string) => void;
+}) {
+  const { data } = await supabase.auth.getSession();
+  const token = data.session?.access_token;
+  if (!token) throw new Error("Your session expired. Please sign in again.");
+  let res: Response;
+  try {
+    res = await fetch("/api/chat", {
+      method: "POST",
+      headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
+      body: JSON.stringify({ conversationId: opts.conversationId, content: opts.content, mode: opts.mode, model: opts.model }),
+      signal: opts.signal,
+    });
+  } catch (e) {
+    if (opts.signal.aborted) return;
+    throw new Error("Network problem — check your connection and try again.");
+  }
+  if (!res.ok || !res.body) {
+    const j = (await res.json().catch(() => null)) as { error?: string } | null;
+    throw new Error(j?.error ?? "Something went wrong. Please try again.");
+  }
+  const reader = res.body.getReader();
+  const dec = new TextDecoder();
+  let buf = "";
+  try {
+    for (;;) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buf += dec.decode(value, { stream: true });
+      const errAt = buf.indexOf("\u0000ERR:");
+      if (errAt >= 0) {
+        opts.onText(buf.slice(0, errAt));
+        throw new Error(buf.slice(errAt + 5).trim());
+      }
+      opts.onText(buf);
+      buf = "";
+    }
+  } catch (e) {
+    if (opts.signal.aborted) return;
+    throw e instanceof Error ? e : new Error("The reply was interrupted.");
+  }
+}
