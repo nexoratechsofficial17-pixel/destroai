@@ -79,19 +79,27 @@ function ChatView({ id }: { id: string }) {
     [id, model, qc],
   );
 
+  const runRef = useRef(run);
+  runRef.current = run;
   useEffect(() => {
     if (startedPending.current) return;
-    const raw = sessionStorage.getItem(`destro-pending:${id}`);
-    if (!raw) return;
-    startedPending.current = true;
-    sessionStorage.removeItem(`destro-pending:${id}`);
-    try {
-      const p = JSON.parse(raw) as { text: string; model: string };
-      run("send", p.text, isModelTier(p.model) ? p.model : "balanced");
-    } catch {
-      /* ignore malformed pending entry */
-    }
-  }, [id, run]);
+    const key = `destro-pending:${id}`;
+    if (!sessionStorage.getItem(key)) return;
+    // Defer so a dev double-mount (which aborts in-flight requests) doesn't kill the first message.
+    const t = setTimeout(() => {
+      const raw = sessionStorage.getItem(key);
+      if (!raw || startedPending.current) return;
+      startedPending.current = true;
+      sessionStorage.removeItem(key);
+      try {
+        const p = JSON.parse(raw) as { text: string; model: string };
+        runRef.current("send", p.text, isModelTier(p.model) ? p.model : "balanced");
+      } catch {
+        /* ignore malformed pending entry */
+      }
+    }, 50);
+    return () => clearTimeout(t);
+  }, [id]);
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
