@@ -57,7 +57,7 @@ function NewChat() {
         </h1>
         <div className="mt-6 flex max-w-2xl flex-wrap justify-center gap-2">
           {FUN.map((f) => (
-            <button key={f.label} onClick={() => start(f.prompts[Math.floor(Math.random() * f.prompts.length)])} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-accent px-3 py-1.5 text-sm text-accent-foreground hover:border-primary">
+            <button key={f.label} onClick={() => start(f.prompts[Math.floor(Math.random() * f.prompts.length)] ?? f.prompts[0]!)} className="inline-flex items-center gap-1.5 rounded-full border border-border bg-accent px-3 py-1.5 text-sm text-accent-foreground hover:border-primary">
               <f.icon className="h-4 w-4 text-primary" />{f.label}
             </button>
           ))}
