@@ -49,7 +49,7 @@ function SettingsPage() {
       .update({ display_name: name.trim().slice(0, 60) || null, custom_instructions: instr.slice(0, 4000), default_model: model })
       .eq("id", data.id);
     setSaving(false);
-    if (error) return toast.error("Couldn't save settings.");
+    if (error) { toast.error("Couldn't save settings."); return; }
     qc.invalidateQueries({ queryKey: ["profile"] });
     toast.success("Settings saved");
   }
