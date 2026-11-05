@@ -109,6 +109,51 @@ export type Database = {
         }
         Relationships: []
       }
+      research_sessions: {
+        Row: {
+          created_at: string
+          disagreements: Json
+          error: string | null
+          id: string
+          notes: string
+          question: string
+          report: string
+          sources: Json
+          status: string
+          sub_questions: Json
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          created_at?: string
+          disagreements?: Json
+          error?: string | null
+          id?: string
+          notes?: string
+          question: string
+          report?: string
+          sources?: Json
+          status?: string
+          sub_questions?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          created_at?: string
+          disagreements?: Json
+          error?: string | null
+          id?: string
+          notes?: string
+          question?: string
+          report?: string
+          sources?: Json
+          status?: string
+          sub_questions?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
     }
     Views: {
       [_ in never]: never
