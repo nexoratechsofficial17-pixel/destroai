@@ -32,7 +32,7 @@ function aiMessage(e: unknown) {
   return e instanceof Error && e.message ? e.message : "Research failed. Please try again.";
 }
 
-async function ask(model: string, system: string, user: string): Promise<string> {
+async function ask(model: (typeof MODEL_TIERS)[keyof typeof MODEL_TIERS]["slug"], system: string, user: string): Promise<string> {
   const r = (await generateChatCompletion({ model, messages: [{ role: "system", content: system }, { role: "user", content: user }] })) as {
     choices?: { message?: { content?: string | null } }[];
   };
