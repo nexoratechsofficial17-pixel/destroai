@@ -1,0 +1,23 @@
+import type { SourceKind } from "./source-trust";
+import type { Disagreement } from "./citations";
+
+export type ResearchSource = {
+  n: number;
+  url: string;
+  title: string;
+  kind: SourceKind;
+  reason: string;
+  publishedAt: string | null;
+  dateReason: string | null;
+  snippet: string;
+  subQuestion: string;
+};
+
+export type ResearchEvent =
+  | { type: "status"; text: string }
+  | { type: "subquestions"; items: string[] }
+  | { type: "source"; source: ResearchSource }
+  | { type: "report"; text: string }
+  | { type: "disagreements"; items: Disagreement[] }
+  | { type: "done" }
+  | { type: "error"; message: string };
