@@ -26,7 +26,7 @@ export async function searchAndFetch(query: string, limit: number, signal?: Abor
     method: "POST",
     headers: { "content-type": "application/json", authorization: `Bearer ${lk}`, "x-connection-api-key": fk },
     body: JSON.stringify({ query: query.slice(0, 400), limit, scrapeOptions: { formats: ["markdown"], onlyMainContent: true } }),
-    signal,
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) {
     const body = await res.text();
@@ -37,13 +37,13 @@ export async function searchAndFetch(query: string, limit: number, signal?: Abor
   const list = (Array.isArray(json.data) ? json.data : (json.data as { web?: unknown[] } | undefined)?.web) ?? [];
   const pages: WebPage[] = [];
   for (const r of list as Record<string, unknown>[]) {
-    const url = typeof r.url === "string" ? r.url : "";
-    const markdown = typeof r.markdown === "string" ? r.markdown : "";
-    const meta = (r.metadata as Record<string, unknown>) ?? {};
-    const status = Number(meta.statusCode ?? 200);
+    const url = typeof r['url'] === "string" ? r['url'] : "";
+    const markdown = typeof r['markdown'] === "string" ? r['markdown'] : "";
+    const meta = (r['metadata'] as Record<string, unknown>) ?? {};
+    const status = Number(meta['statusCode'] ?? 200);
     // Only pages whose content was really fetched count as sources.
     if (!url || !isSafePublicUrl(url) || markdown.trim().length < 200 || status >= 400) continue;
-    pages.push({ url, title: String(r.title ?? meta.title ?? url).slice(0, 200), markdown, metadata: meta });
+    pages.push({ url, title: String(r['title'] ?? meta['title'] ?? url).slice(0, 200), markdown, metadata: meta });
   }
   return pages;
 }
