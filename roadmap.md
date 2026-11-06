@@ -1,0 +1,7 @@
+- [ ] Complete existing research workspace plus fact-check, compare, refresh/diff, notes, and exports
+- [ ] Add account-scoped optional memory and real file/image analysis
+- [ ] Add source-backed web search and saved personalization controls
+- [ ] Add masculine mountain-guide voice chat
+- [ ] Add isolated secure code workspace
+- [ ] Add per-user Google Calendar and Notion integrations with confirmation for writes
+- [ ] Add automated checks, real-flow verification, and honest limitations/setup notes
