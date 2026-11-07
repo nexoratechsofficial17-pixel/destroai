@@ -15,6 +15,20 @@
       "when": 1793878095102,
       "tag": "0001_research_sessions",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1794055764542,
+      "tag": "0002_add_optional_memory_and_private_attachments",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1794055822679,
+      "tag": "0003_store_chat_attachment_references",
+      "breakpoints": true
     }
   ]
 }

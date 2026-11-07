@@ -46,6 +46,7 @@ export type Database = {
       }
       messages: {
         Row: {
+          attachments: Json
           content: string
           conversation_id: string
           created_at: string
@@ -55,6 +56,7 @@ export type Database = {
           user_id: string
         }
         Insert: {
+          attachments?: Json
           content: string
           conversation_id: string
           created_at?: string
@@ -64,6 +66,7 @@ export type Database = {
           user_id: string
         }
         Update: {
+          attachments?: Json
           content?: string
           conversation_id?: string
           created_at?: string
@@ -89,6 +92,7 @@ export type Database = {
           default_model: string
           display_name: string | null
           id: string
+          memory_enabled: boolean
           updated_at: string
         }
         Insert: {
@@ -97,6 +101,7 @@ export type Database = {
           default_model?: string
           display_name?: string | null
           id: string
+          memory_enabled?: boolean
           updated_at?: string
         }
         Update: {
@@ -105,6 +110,7 @@ export type Database = {
           default_model?: string
           display_name?: string | null
           id?: string
+          memory_enabled?: boolean
           updated_at?: string
         }
         Relationships: []
@@ -149,6 +155,30 @@ export type Database = {
           sources?: Json
           status?: string
           sub_questions?: Json
+          updated_at?: string
+          user_id?: string
+        }
+        Relationships: []
+      }
+      user_memories: {
+        Row: {
+          content: string
+          created_at: string
+          id: string
+          updated_at: string
+          user_id: string
+        }
+        Insert: {
+          content: string
+          created_at?: string
+          id?: string
+          updated_at?: string
+          user_id?: string
+        }
+        Update: {
+          content?: string
+          created_at?: string
+          id?: string
           updated_at?: string
           user_id?: string
         }
