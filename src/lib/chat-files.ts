@@ -41,12 +41,12 @@ export function sanitizeUploadFilename(name: string): string {
 export function isChatAttachmentRef(value: unknown, userId: string): value is ChatAttachmentRef {
   if (!value || typeof value !== "object") return false;
   const ref = value as Record<string, unknown>;
-  if (typeof ref.path !== "string" || typeof ref.name !== "string" || typeof ref.type !== "string" || typeof ref.size !== "number") return false;
-  if (!(ref.type in CHAT_FILE_TYPES) || ref.size <= 0 || ref.size > MAX_CHAT_FILE_BYTES) return false;
-  if (ref.name.length > 120 || ref.name.includes("/") || ref.name.includes("\\")) return false;
+  if (typeof ref["path"] !== "string" || typeof ref["name"] !== "string" || typeof ref["type"] !== "string" || typeof ref["size"] !== "number") return false;
+  if (!(ref["type"] in CHAT_FILE_TYPES) || ref["size"] <= 0 || ref["size"] > MAX_CHAT_FILE_BYTES) return false;
+  if (ref["name"].length > 120 || ref["name"].includes("/") || ref["name"].includes("\\")) return false;
   const prefix = `${userId}/`;
-  if (!ref.path.startsWith(prefix)) return false;
-  const leaf = ref.path.slice(prefix.length);
+  if (!ref["path"].startsWith(prefix)) return false;
+  const leaf = ref["path"].slice(prefix.length);
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}-.+$/i.test(leaf);
 }
 

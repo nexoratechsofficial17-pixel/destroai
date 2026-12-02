@@ -14,8 +14,8 @@ export function decodeCompareAnswers(report: string): CompareAnswers {
     if (!value || typeof value !== "object") return { fast: "", deep: "" };
     const row = value as Record<string, unknown>;
     return {
-      fast: typeof row.fast === "string" ? row.fast : "",
-      deep: typeof row.deep === "string" ? row.deep : "",
+      fast: typeof row["fast"] === "string" ? row["fast"] : "",
+      deep: typeof row["deep"] === "string" ? row["deep"] : "",
     };
   } catch {
     return { fast: "", deep: "" };
