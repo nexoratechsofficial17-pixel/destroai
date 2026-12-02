@@ -124,6 +124,7 @@ export type Database = {
           disagreements: NonNullable<Json>
           error: string | null
           id: string
+          mode: string
           notes: string
           question: string
           report: string
@@ -139,6 +140,7 @@ export type Database = {
           disagreements?: NonNullable<Json>
           error?: string | null
           id?: string
+          mode?: string
           notes?: string
           question: string
           report?: string
@@ -153,6 +155,7 @@ export type Database = {
           disagreements?: NonNullable<Json>
           error?: string | null
           id?: string
+          mode?: string
           notes?: string
           question?: string
           report?: string

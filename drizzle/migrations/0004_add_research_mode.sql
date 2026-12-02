@@ -1,0 +1,1 @@
+ALTER TABLE public.research_sessions ADD COLUMN mode text NOT NULL DEFAULT 'research' CHECK (mode IN ('research', 'fact-check', 'compare'));

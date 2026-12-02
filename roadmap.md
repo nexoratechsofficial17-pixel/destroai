@@ -1,6 +1,8 @@
-- [ ] Complete existing research workspace plus fact-check, compare, refresh/diff, notes, and exports
-- [ ] Add account-scoped optional memory and real file/image analysis
-- [ ] Add source-backed web search and saved personalization controls
+- [ ] Build research workspace UI with real sessions, fact-check and compare modes
+- [ ] Connect chat search to Firecrawl and display fetched sources
+- [ ] Add real PDF/image analysis to chat with stored attachment references
+- [ ] Complete research refresh/diff, notes, and report exports
+- [ ] Add account-scoped optional memory and saved personalization controls
 - [ ] Add masculine mountain-guide voice chat
 - [ ] Add isolated secure code workspace
 - [ ] Add per-user Google Calendar and Notion integrations with confirmation for writes

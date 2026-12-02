@@ -18,6 +18,8 @@ export type ResearchEvent =
   | { type: "subquestions"; items: string[] }
   | { type: "source"; source: ResearchSource }
   | { type: "report"; text: string }
+  | { type: "compare-answer"; side: "fast" | "deep"; text: string }
+  | { type: "compare-error"; side: "fast" | "deep"; message: string }
   | { type: "disagreements"; items: Disagreement[] }
   | { type: "done" }
   | { type: "error"; message: string };
