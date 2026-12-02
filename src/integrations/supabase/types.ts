@@ -24,6 +24,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           id?: string
@@ -46,7 +47,7 @@ export type Database = {
       }
       messages: {
         Row: {
-          attachments: Json
+          attachments: NonNullable<Json>
           content: string
           conversation_id: string
           created_at: string
@@ -55,8 +56,9 @@ export type Database = {
           tokens: number
           user_id: string
         }
+        ComputedFields: never
         Insert: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           content: string
           conversation_id: string
           created_at?: string
@@ -66,7 +68,7 @@ export type Database = {
           user_id: string
         }
         Update: {
-          attachments?: Json
+          attachments?: NonNullable<Json>
           content?: string
           conversation_id?: string
           created_at?: string
@@ -95,6 +97,7 @@ export type Database = {
           memory_enabled: boolean
           updated_at: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
           custom_instructions?: string
@@ -118,43 +121,44 @@ export type Database = {
       research_sessions: {
         Row: {
           created_at: string
-          disagreements: Json
+          disagreements: NonNullable<Json>
           error: string | null
           id: string
           notes: string
           question: string
           report: string
-          sources: Json
+          sources: NonNullable<Json>
           status: string
-          sub_questions: Json
+          sub_questions: NonNullable<Json>
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           created_at?: string
-          disagreements?: Json
+          disagreements?: NonNullable<Json>
           error?: string | null
           id?: string
           notes?: string
           question: string
           report?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           status?: string
-          sub_questions?: Json
+          sub_questions?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
         Update: {
           created_at?: string
-          disagreements?: Json
+          disagreements?: NonNullable<Json>
           error?: string | null
           id?: string
           notes?: string
           question?: string
           report?: string
-          sources?: Json
+          sources?: NonNullable<Json>
           status?: string
-          sub_questions?: Json
+          sub_questions?: NonNullable<Json>
           updated_at?: string
           user_id?: string
         }
@@ -168,6 +172,7 @@ export type Database = {
           updated_at: string
           user_id: string
         }
+        ComputedFields: never
         Insert: {
           content: string
           created_at?: string
