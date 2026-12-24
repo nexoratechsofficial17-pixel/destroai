@@ -16,6 +16,44 @@ import { Toaster } from "@/components/ui/sonner";
 import { supabase } from "@/integrations/supabase/client";
 import { themeBootScript } from "@/lib/theme";
 
+const CHUNK_LOAD_RETRY_KEY = "destroai-chunk-load-retry";
+
+function isChunkLoadError(error: unknown): boolean {
+  const message = error instanceof Error ? error.message : typeof error === "string" ? error : "";
+  return /failed to fetch dynamically imported module|importing a module script failed|chunkloaderror/i.test(message);
+}
+
+function retryPageAfterChunkLoadError() {
+  try {
+    const now = Date.now();
+    const lastRetry = Number(window.sessionStorage.getItem(CHUNK_LOAD_RETRY_KEY) || "0");
+    if (lastRetry && now - lastRetry < 30000) return;
+    window.sessionStorage.setItem(CHUNK_LOAD_RETRY_KEY, String(now));
+    window.location.reload();
+  } catch {
+    // Keep the root error screen usable when browser storage is unavailable.
+  }
+}
+
+const chunkLoadRecoveryScript = `(() => {
+  const retryKey = "${CHUNK_LOAD_RETRY_KEY}";
+  const reloadForChunkError = (message) => {
+    if (!/failed to fetch dynamically imported module|importing a module script failed|chunkloaderror/i.test(message)) return;
+    try {
+      const now = Date.now();
+      const lastRetry = Number(window.sessionStorage.getItem(retryKey) || "0");
+      if (lastRetry && now - lastRetry < 30000) return;
+      window.sessionStorage.setItem(retryKey, String(now));
+      window.location.reload();
+    } catch {}
+  };
+  window.addEventListener("unhandledrejection", (event) => {
+    const reason = event.reason;
+    reloadForChunkError(typeof reason === "string" ? reason : reason?.message || "");
+  });
+  window.addEventListener("error", (event) => reloadForChunkError(event.message || event.error?.message || ""));
+})();`;
+
 function NotFoundComponent() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -38,6 +76,7 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
   const router = useRouter();
   useEffect(() => {
     reportLovableError(error, { boundary: "tanstack_root_error_component" });
+    if (isChunkLoadError(error)) retryPageAfterChunkLoadError();
   }, [error]);
   return (
     <div className="flex min-h-screen items-center justify-center bg-background px-4">
@@ -47,6 +86,10 @@ function ErrorComponent({ error, reset }: ErrorComponentProps) {
         <div className="mt-6 flex flex-wrap justify-center gap-2">
           <button
             onClick={() => {
+              if (isChunkLoadError(error)) {
+                window.location.reload();
+                return;
+              }
               router.invalidate();
               reset();
             }}
@@ -93,6 +136,7 @@ function RootShell({ children }: { children: ReactNode }) {
     <html lang="en" className="dark" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeBootScript }} />
+        <script dangerouslySetInnerHTML={{ __html: chunkLoadRecoveryScript }} />
         <HeadContent />
       </head>
       <body>
