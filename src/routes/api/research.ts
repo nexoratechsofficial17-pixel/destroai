@@ -150,7 +150,7 @@ export const Route = createFileRoute("/api/research")({
               }
               send({ type: "disagreements", items: disagreements });
 
-              await save({ status: "done", sub_questions: subs as Json, sources: sources as unknown as Json, disagreements: disagreements as unknown as Json, report });
+              await save({ status: "done", sub_questions: subs as unknown as NonNullable<Json>, sources: sources as unknown as NonNullable<Json>, disagreements: disagreements as unknown as NonNullable<Json>, report });
               send({ type: "done" });
             } catch (e) {
               console.error("research failed", e);
