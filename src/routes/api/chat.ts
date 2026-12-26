@@ -1,17 +1,27 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { createClient } from "@supabase/supabase-js";
-import { streamChatCompletion, generateChatCompletion, GatewayError } from "@lovable.dev/ai-gateway";
+import {
+  streamChatCompletion,
+  generateChatCompletion,
+  GatewayError,
+} from "@lovable.dev/ai-gateway";
 import type { Database } from "@/integrations/supabase/types";
-import { MODEL_TIERS, isModelTier, MAX_MESSAGE_CHARS } from "@/lib/models";
-
-type Body = {
-  conversationId: string;
-  content?: string;
-  mode: "send" | "regenerate";
-  model: string;
-};
+import { MODEL_TIERS, MAX_MESSAGE_CHARS } from "@/lib/models";
+import { parseChatRequestBody } from "@/lib/chat-request";
+import { geminiPieces, parseGeminiKeys } from "@/lib/gemini.server";
+import { needsLiveSearch } from "@/lib/research/browsing";
+import { webSearchPages } from "@/lib/research/web-search.server";
+import {
+  extractEmbeddedImages,
+  parseMessageAttachments,
+  stripImageData,
+  textLengthExcludingImages,
+} from "@/lib/attachments";
 
 const SYSTEM = `You are Destro AI, an assistant built by Nexora Techs Dev. Always identify yourself as Destro AI by Nexora Techs Dev if asked who you are. Be direct, accurate and helpful. Use Markdown (headings, lists, tables, fenced code blocks with language tags) when it improves clarity. If you don't know something, say so instead of guessing.`;
+
+const NOT_CONFIGURED =
+  "AI is not configured on the server yet. Add LOVABLE_API_KEY or GEMINI_API_KEY to .env, restart the dev server, and try again.";
 
 function json(status: number, error: string) {
   return Response.json({ error }, { status });
@@ -28,11 +38,15 @@ function userClient(token: string) {
 
 function gatewayMessage(e: unknown): string {
   if (e instanceof GatewayError) {
-    if (e.httpStatus === 429) return "Destro AI is busy right now. Please wait a moment and try again.";
-    if (e.httpStatus === 402) return "AI credits are used up for this workspace. Please add credits and try again.";
+    if (e.httpStatus === 429)
+      return "Destro AI is busy right now. Please wait a moment and try again.";
+    if (e.httpStatus === 402)
+      return "AI credits are used up for this workspace. Please add credits and try again.";
     return "The AI service had a problem answering. Please try again.";
   }
-  return "Something went wrong while generating a reply.";
+  const msg = e instanceof Error ? e.message : "";
+  if (/LOVABLE_API_KEY|missing_credentials|credentials/i.test(msg)) return NOT_CONFIGURED;
+  return "Something went wrong while generating a reply. Please try again.";
 }
 
 export const Route = createFileRoute("/api/chat")({
@@ -41,19 +55,20 @@ export const Route = createFileRoute("/api/chat")({
       POST: async ({ request }) => {
         const token = request.headers.get("authorization")?.replace(/^Bearer\s+/i, "");
         if (!token) return json(401, "Please sign in again.");
+
+        const body = parseChatRequestBody(await request.text());
+        if (!body) return json(400, "Invalid request.");
+        const tier = body.model;
+
+        const lovableKey = process.env["LOVABLE_API_KEY"]?.trim();
+        const geminiKeys = parseGeminiKeys();
+        if (!lovableKey && geminiKeys.length === 0) return json(502, NOT_CONFIGURED);
+
         const supabase = userClient(token);
         const { data: userData, error: userErr } = await supabase.auth.getUser(token);
-        if (userErr || !userData.user) return json(401, "Your session expired. Please sign in again.");
+        if (userErr || !userData.user)
+          return json(401, "Your session expired. Please sign in again.");
         const userId = userData.user.id;
-
-        let body: Body;
-        try {
-          body = (await request.json()) as Body;
-        } catch {
-          return json(400, "Invalid request.");
-        }
-        if (typeof body.conversationId !== "string" || !isModelTier(body.model)) return json(400, "Invalid request.");
-        const tier = body.model;
 
         const { data: convo } = await supabase
           .from("conversations")
@@ -62,17 +77,40 @@ export const Route = createFileRoute("/api/chat")({
           .maybeSingle();
         if (!convo) return json(404, "Conversation not found.");
 
-        const [{ data: profile }] = await Promise.all([
-          supabase.from("profiles").select("display_name, custom_instructions").eq("id", userId).maybeSingle(),
-        ]);
+        const { data: profile } = await supabase
+          .from("profiles")
+          .select("display_name, custom_instructions")
+          .eq("id", userId)
+          .maybeSingle();
 
+        // Raw user content for THIS turn (may carry image payloads for vision);
+        // history always stores the stripped text version — see below.
+        let currentRawContent = "";
         if (body.mode === "send") {
           const content = (body.content ?? "").trim();
           if (!content) return json(400, "Message is empty.");
-          if (content.length > MAX_MESSAGE_CHARS) return json(413, `Message is too long (max ${MAX_MESSAGE_CHARS} characters).`);
-          const { error } = await supabase
-            .from("messages")
-            .insert({ conversation_id: convo.id, user_id: userId, role: "user", content });
+          if (textLengthExcludingImages(content) > MAX_MESSAGE_CHARS)
+            return json(
+              413,
+              `Message is too long (max ${MAX_MESSAGE_CHARS.toLocaleString()} characters).`,
+            );
+          if (content.length > 3_000_000) return json(413, "Message attachments are too large.");
+          currentRawContent = content;
+          const storedContent = stripImageData(content);
+          const attachmentsJson = [
+            ...extractEmbeddedImages(content).map((img) => ({ name: img.name, kind: "image" })),
+            ...parseMessageAttachments(storedContent).attachments.map((a) => ({
+              name: a.name,
+              kind: "document",
+            })),
+          ];
+          const { error } = await supabase.from("messages").insert({
+            conversation_id: convo.id,
+            user_id: userId,
+            role: "user",
+            content: storedContent,
+            attachments: attachmentsJson,
+          });
           if (error) return json(500, "Couldn't save your message.");
         } else {
           // Regenerate: drop the trailing assistant message, if any.
@@ -83,7 +121,8 @@ export const Route = createFileRoute("/api/chat")({
             .order("created_at", { ascending: false })
             .limit(1)
             .maybeSingle();
-          if (last?.role === "assistant") await supabase.from("messages").delete().eq("id", last.id);
+          if (last?.role === "assistant")
+            await supabase.from("messages").delete().eq("id", last.id);
         }
 
         const { data: history, error: histErr } = await supabase
@@ -93,9 +132,9 @@ export const Route = createFileRoute("/api/chat")({
           .order("created_at", { ascending: true });
         if (histErr || !history?.length) return json(500, "Couldn't load the conversation.");
 
-        // Keep context bounded: newest messages up to ~120k chars.
+        // Keep context bounded: newest messages up to ~300k chars (documents are big).
         const trimmed: typeof history = [];
-        let budget = 120000;
+        let budget = 300000;
         for (let i = history.length - 1; i >= 0; i--) {
           const h = history[i]!;
           budget -= h.content.length;
@@ -103,25 +142,121 @@ export const Route = createFileRoute("/api/chat")({
           trimmed.unshift(h);
         }
 
+        // User-approved memory (Settings → Memory). Separate fail-safe queries:
+        // a missing table/column must never break chat.
+        let memoryBlock = "";
+        try {
+          const { data: memProfile } = await supabase
+            .from("profiles")
+            .select("memory_enabled")
+            .eq("id", userId)
+            .maybeSingle();
+          if (memProfile?.memory_enabled) {
+            const { data: mems } = await supabase
+              .from("user_memories")
+              .select("content")
+              .eq("user_id", userId)
+              .order("updated_at", { ascending: false })
+              .limit(20);
+            const lines: string[] = [];
+            let used = 0;
+            for (const m of mems ?? []) {
+              if (used + m.content.length > 4000) break;
+              used += m.content.length + 2;
+              lines.push(`- ${m.content}`);
+            }
+            if (lines.length) memoryBlock = lines.join("\n");
+          }
+        } catch {
+          /* memory is optional enrichment — ignore failures */
+        }
+
         let system = SYSTEM;
         if (profile?.display_name) system += `\nThe user's name is ${profile.display_name}.`;
+        if (memoryBlock)
+          system += `\n\nThings the user asked you to remember (from their Memory settings — use naturally, don't recite this list unless asked):\n${memoryBlock}`;
+        if (body.projectContext)
+          system += `\n\nProject context for this conversation (follow these project instructions):\n${body.projectContext.slice(0, 4000)}`;
         if (profile?.custom_instructions?.trim())
           system += `\n\nThe user's custom instructions (follow them unless unsafe):\n${profile.custom_instructions.slice(0, 4000)}`;
+        const hasDocuments = trimmed.some(
+          (m) => m.content.includes("destro:attach") || m.content.includes("[Attached image:"),
+        );
+        if (hasDocuments)
+          system +=
+            "\n\nThe conversation includes attached files or images. When you refer to their contents, cite the source location when available (e.g. [Page 3], [Slide 2], [Sheet: Sales]) so the user can find it.";
+
+        const latestQuestion = trimmed.filter((m) => m.role === "user").at(-1)?.content ?? "";
+        if (needsLiveSearch(latestQuestion)) {
+          try {
+            const pages = await webSearchPages(latestQuestion.slice(0, 2000), 3);
+            const evidence = pages.map((p, i) =>
+              `[${i + 1}] ${p.title} (${p.url})\n${p.markdown.slice(0, 2500)}`,
+            ).join("\n\n");
+            system += `\n\nLive search results retrieved ${new Date().toISOString()}. Use these excerpts as evidence for the current question. Cite supporting URLs as Markdown links. If evidence is incomplete, say so.\n${evidence}`;
+          } catch {
+            system += "\n\nLive search was unavailable for this question. Explain that current information could not be verified.";
+          }
+        }
 
         const messages = [
           { role: "system" as const, content: system },
           ...trimmed.map((m) => ({ role: m.role as "user" | "assistant", content: m.content })),
         ];
+        // This turn only: restore image payloads so vision providers can see
+        // them. History (and every later turn) keeps the stripped placeholder.
+        if (currentRawContent && extractEmbeddedImages(currentRawContent).length) {
+          for (let i = messages.length - 1; i >= 0; i--) {
+            if (messages[i]!.role === "user") {
+              messages[i] = { role: "user", content: currentRawContent };
+              break;
+            }
+          }
+        }
 
-        let stream;
-        try {
-          stream = await streamChatCompletion(
-            { model: MODEL_TIERS[tier].slug, messages },
-            { signal: request.signal },
-          );
-        } catch (e) {
-          console.error("chat start failed", e);
-          return json(502, gatewayMessage(e));
+        // One text-piece stream over whichever provider works:
+        // Lovable AI Gateway first (when its key is configured), then Gemini keys.
+        // A provider that fails before yielding anything falls through to the next;
+        // once text has started, failures surface to the client instead of restarting.
+        async function* pieces(): AsyncGenerator<string> {
+          let yieldedAny = false;
+          let lovableError: unknown;
+
+          if (lovableKey) {
+            try {
+              // Text gateway: never send base64 image payloads as text.
+              const gatewayMessages = messages.some((m) => m.content.includes("destro:image"))
+                ? messages.map((m) => ({ role: m.role, content: stripImageData(m.content) }))
+                : messages;
+              const stream = await streamChatCompletion(
+                { model: MODEL_TIERS[tier].slug, messages: gatewayMessages } as never,
+                { signal: request.signal },
+              );
+              for await (const ev of stream) {
+                const chunk = ev as { choices?: { delta?: { content?: string | null } }[] };
+                const piece = chunk.choices?.[0]?.delta?.content;
+                if (piece) {
+                  yieldedAny = true;
+                  yield piece;
+                }
+              }
+              if (yieldedAny) return;
+            } catch (e) {
+              if (yieldedAny || request.signal.aborted) throw e;
+              lovableError = e;
+            }
+          }
+
+          if (geminiKeys.length > 0) {
+            for await (const piece of geminiPieces(geminiKeys, messages, request.signal, tier)) {
+              yieldedAny = true;
+              yield piece;
+            }
+            if (yieldedAny) return;
+          }
+
+          if (lovableError) throw lovableError;
+          throw new Error("The AI returned an empty reply. Please try again.");
         }
 
         const encoder = new TextEncoder();
@@ -133,13 +268,9 @@ export const Route = createFileRoute("/api/chat")({
             let full = "";
             let failed = false;
             try {
-              for await (const ev of stream) {
-                const chunk = ev as { choices?: { delta?: { content?: string | null } }[] };
-                const piece = chunk.choices?.[0]?.delta?.content;
-                if (piece) {
-                  full += piece;
-                  controller.enqueue(encoder.encode(piece));
-                }
+              for await (const piece of pieces()) {
+                full += piece;
+                controller.enqueue(encoder.encode(piece));
               }
             } catch (e) {
               if (!request.signal.aborted) {
@@ -154,30 +285,47 @@ export const Route = createFileRoute("/api/chat")({
                 user_id: userId,
                 role: "assistant",
                 content: full,
-                tokens: Math.ceil((full.length + messages.reduce((n, m) => n + m.content.length, 0)) / 4),
+                tokens: Math.ceil(
+                  (full.length + messages.reduce((n, m) => n + m.content.length, 0)) / 4,
+                ),
               });
               if (error) console.error("save assistant failed", error);
             }
             let title: string | undefined;
             if (needsTitle && !failed && firstUser) {
-              try {
-                const res = await generateChatCompletion({
-                  model: MODEL_TIERS.fast.slug,
-                  messages: [
-                    { role: "system", content: "Write a 2-6 word title for this chat. Reply with the title only, no quotes or punctuation at the end." },
-                    { role: "user", content: firstUser.slice(0, 2000) },
-                  ],
-                });
-                const r = res as { choices?: { message?: { content?: string | null } }[] };
-                title = r.choices?.[0]?.message?.content?.trim().replace(/^["']|["']$/g, "").slice(0, 80);
-              } catch (e) {
-                console.error("title failed", e);
+              if (lovableKey) {
+                try {
+                  const res = await generateChatCompletion({
+                    model: MODEL_TIERS.fast.slug,
+                    messages: [
+                      {
+                        role: "system",
+                        content:
+                          "Write a 2-6 word title for this chat. Reply with the title only, no quotes or punctuation at the end.",
+                      },
+                      { role: "user", content: firstUser.slice(0, 2000) },
+                    ],
+                  });
+                  const r = res as {
+                    choices?: { message?: { content?: string | null } }[];
+                  };
+                  title = r.choices?.[0]?.message?.content
+                    ?.trim()
+                    .replace(/^["']|["']$/g, "")
+                    .slice(0, 80);
+                } catch (e) {
+                  console.error("title failed", e);
+                }
               }
               if (!title) title = firstUser.slice(0, 50);
             }
             await supabase
               .from("conversations")
-              .update({ updated_at: new Date().toISOString(), model: tier, ...(title ? { title } : {}) })
+              .update({
+                updated_at: new Date().toISOString(),
+                model: tier,
+                ...(title ? { title } : {}),
+              })
               .eq("id", convo.id);
             controller.close();
           },

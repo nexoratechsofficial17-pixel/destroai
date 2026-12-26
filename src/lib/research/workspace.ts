@@ -31,7 +31,9 @@ export function linkResearchCitations(text: string, sources: ResearchSource[]): 
 }
 
 export function getResearchVerdict(text: string): string | null {
-  const match = text.match(/^\s*(?:#{1,4}\s*)?(?:verdict\s*:\s*)?(supported|contradicted|mixed|not enough evidence)\b/im);
+  const match = text.match(
+    /^\s*(?:#{1,4}\s*)?(?:verdict\s*:\s*)?(supported|contradicted|mixed|not enough evidence)\b/im,
+  );
   return match?.[1]?.replace(/\b\w/g, (letter) => letter.toUpperCase()) ?? null;
 }
 

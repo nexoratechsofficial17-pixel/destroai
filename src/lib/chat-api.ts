@@ -9,6 +9,12 @@ export async function streamReply(opts: {
   model: ModelTier;
   signal: AbortSignal;
   onText: (t: string) => void;
+  /** Project instructions for this conversation, if any (additive). */
+  projectContext?: string;
+  /** Preferred reply language code, e.g. "hi" (additive). */
+  language?: string;
+  /** Ephemeral mode: caller-supplied history; server persists nothing (additive). */
+  messages?: { role: "user" | "assistant"; content: string }[];
 }) {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -18,7 +24,15 @@ export async function streamReply(opts: {
     res = await fetch("/api/chat", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ conversationId: opts.conversationId, content: opts.content, mode: opts.mode, model: opts.model }),
+      body: JSON.stringify({
+        conversationId: opts.conversationId,
+        content: opts.content,
+        mode: opts.mode,
+        model: opts.model,
+        ...(opts.projectContext ? { projectContext: opts.projectContext } : {}),
+        ...(opts.language ? { language: opts.language } : {}),
+        ...(opts.messages ? { messages: opts.messages } : {}),
+      }),
       signal: opts.signal,
     });
   } catch (e) {

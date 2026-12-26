@@ -1,19 +1,22 @@
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
-import { Check, Copy, Pencil, RefreshCw } from "lucide-react";
+import { AlertTriangle, ArrowDown, Check, Copy, FileText, Pencil, RefreshCw } from "lucide-react";
 import { supabase } from "@/integrations/supabase/client";
 import { messagesQuery, conversationsQuery } from "@/lib/queries";
 import { streamReply } from "@/lib/chat-api";
 import { isModelTier, type ModelTier } from "@/lib/models";
+import { formatMessageWithAttachments, parseMessageAttachments } from "@/lib/attachments";
 import { Composer } from "@/components/composer";
 import { Markdown } from "@/components/markdown";
 import { DestroMark } from "@/components/destro-logo";
+import { ThinkingOrb } from "@/components/thinking-orb";
 import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Textarea } from "@/components/ui/textarea";
 import { useModelChoice } from "@/lib/use-default-model";
+import { projectContextForConversation } from "@/lib/projects";
 
 export const Route = createFileRoute("/_authenticated/chat/$id")({
   component: ChatPage,
@@ -26,6 +29,11 @@ function ChatPage() {
 
 type Msg = { id: string; role: string; content: string };
 
+function prefersReducedMotion(): boolean {
+  if (typeof window === "undefined" || typeof window.matchMedia !== "function") return false;
+  return window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+}
+
 function ChatView({ id }: { id: string }) {
   const qc = useQueryClient();
   const { data: messages, isLoading, error } = useQuery(messagesQuery(id));
@@ -37,9 +45,38 @@ function ChatView({ id }: { id: string }) {
   const [streaming, setStreaming] = useState(false);
   const [editing, setEditing] = useState<string | null>(null);
   const [editVal, setEditVal] = useState("");
+  const [atBottom, setAtBottom] = useState(true);
   const abortRef = useRef<AbortController | null>(null);
-  const bottomRef = useRef<HTMLDivElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
+  const atBottomRef = useRef(true);
   const startedPending = useRef(false);
+
+  // Project instructions for this conversation, if it belongs to a project.
+  const [uid, setUid] = useState<string | null>(null);
+  useEffect(() => {
+    let alive = true;
+    supabase.auth.getUser().then(({ data }) => {
+      if (alive) setUid(data.user?.id ?? null);
+    });
+    return () => {
+      alive = false;
+    };
+  }, []);
+  const projectContext = useMemo(
+    () => (uid ? projectContextForConversation(uid, id) : undefined),
+    [uid, id],
+  );
+
+  const scrollToBottom = useCallback(() => {
+    const el = scrollRef.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, []);
+
+  const pinToBottom = useCallback(() => {
+    atBottomRef.current = true;
+    setAtBottom(true);
+    scrollToBottom();
+  }, [scrollToBottom]);
 
   const run = useCallback(
     async (mode: "send" | "regenerate", content?: string, tier: ModelTier = model) => {
@@ -47,7 +84,11 @@ function ChatView({ id }: { id: string }) {
       abortRef.current = ac;
       setStreaming(true);
       setStreamText("");
-      if (mode === "send" && content) setOptimistic({ id: "pending", role: "user", content });
+      if (mode === "send" && content) {
+        setOptimistic({ id: "pending", role: "user", content });
+        atBottomRef.current = true;
+        setAtBottom(true);
+      }
       if (mode === "regenerate") {
         qc.setQueryData(messagesQuery(id).queryKey, (old) => {
           if (!old?.length || old[old.length - 1]?.role !== "assistant") return old;
@@ -62,6 +103,7 @@ function ChatView({ id }: { id: string }) {
           model: tier,
           signal: ac.signal,
           onText: (t) => setStreamText((s) => (s ?? "") + t),
+          ...(projectContext ? { projectContext } : {}),
         });
       } catch (e) {
         toast.error(e instanceof Error ? e.message : "Something went wrong.");
@@ -76,7 +118,7 @@ function ChatView({ id }: { id: string }) {
         abortRef.current = null;
       }
     },
-    [id, model, qc],
+    [id, model, qc, projectContext],
   );
 
   const runRef = useRef(run);
@@ -103,123 +145,341 @@ function ChatView({ id }: { id: string }) {
 
   useEffect(() => () => abortRef.current?.abort(), []);
 
+  // Smart auto-scroll: follow new content only while the reader is at the bottom.
   useEffect(() => {
-    bottomRef.current?.scrollIntoView({ block: "end" });
-  }, [messages?.length, streamText, optimistic]);
+    if (!atBottomRef.current) return;
+    scrollToBottom();
+  }, [messages?.length, streamText, optimistic, scrollToBottom]);
+
+  const onScroll = useCallback(() => {
+    const el = scrollRef.current;
+    if (!el) return;
+    const near = el.scrollHeight - el.scrollTop - el.clientHeight < 120;
+    if (near !== atBottomRef.current) {
+      atBottomRef.current = near;
+      setAtBottom(near);
+    }
+  }, []);
+
+  const jumpToLatest = useCallback(() => {
+    const el = scrollRef.current;
+    if (el)
+      el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? "auto" : "smooth" });
+    atBottomRef.current = true;
+    setAtBottom(true);
+  }, []);
 
   async function saveEdit(msg: Msg) {
-    const text = editVal.trim();
-    if (!text) return;
+    const original = (messages ?? []).find((x) => x.id === msg.id) ?? msg;
+    const { attachments } = parseMessageAttachments(original.content);
+    const built = formatMessageWithAttachments(editVal, attachments);
+    if (!built) return;
     setEditing(null);
-    const { data: m } = await supabase.from("messages").select("created_at").eq("id", msg.id).single();
-    if (!m) { toast.error("Couldn't edit that message."); return; }
+    const { data: m } = await supabase
+      .from("messages")
+      .select("created_at")
+      .eq("id", msg.id)
+      .single();
+    if (!m) {
+      toast.error("Couldn't edit that message.");
+      return;
+    }
     const { error: delErr } = await supabase
       .from("messages")
       .delete()
       .eq("conversation_id", id)
       .gte("created_at", m.created_at);
-    if (delErr) { toast.error("Couldn't edit that message."); return; }
-    qc.setQueryData(messagesQuery(id).queryKey, (old) => old?.filter((x) => x.created_at < m.created_at));
-    run("send", text);
+    if (delErr) {
+      toast.error("Couldn't edit that message.");
+      return;
+    }
+    qc.setQueryData(messagesQuery(id).queryKey, (old) =>
+      old?.filter((x) => x.created_at < m.created_at),
+    );
+    run("send", built);
   }
 
   if (error)
     return (
-      <div className="flex flex-1 flex-col items-center justify-center gap-3 p-6 text-center">
-        <p className="text-muted-foreground">This chat couldn't be loaded.</p>
-        <Button asChild variant="outline"><Link to="/chat">Start a new chat</Link></Button>
+      <div className="flex flex-1 flex-col items-center justify-center p-6">
+        <div className="glass-card animate-fade-up w-full max-w-sm rounded-2xl p-7 text-center">
+          <span className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl border border-destructive/30 bg-destructive/10 text-destructive">
+            <AlertTriangle className="h-5 w-5" />
+          </span>
+          <p className="font-display mt-4 text-base font-semibold text-foreground">
+            This chat couldn't be loaded
+          </p>
+          <p className="mt-1.5 text-sm text-muted-foreground">
+            It may have been deleted, or your connection dropped.
+          </p>
+          <Button asChild variant="outline" className="mt-5">
+            <Link to="/chat">Start a new chat</Link>
+          </Button>
+        </div>
       </div>
     );
 
   const list: Msg[] = [...(messages ?? []), ...(optimistic ? [optimistic] : [])];
   const lastAssistantIdx = (() => {
-    for (let i = list.length - 1; i >= 0; i--) if (list[i]?.role === "assistant") return i;
+    for (let i = list.length - 1; i >= 0; i -= 1) if (list[i]?.role === "assistant") return i;
     return -1;
   })();
 
   return (
-    <div className="flex min-h-0 flex-1 flex-col">
-      <div className="flex-1 overflow-y-auto">
-        <div className="mx-auto max-w-3xl space-y-6 px-4 py-8">
+    <div className="relative flex min-h-0 flex-1 flex-col">
+      <div
+        ref={scrollRef}
+        onScroll={onScroll}
+        className="min-h-0 flex-1 overflow-y-auto overscroll-contain"
+      >
+        <div className="mx-auto max-w-3xl space-y-6 px-4 py-7" role="log" aria-label="Conversation">
           {isLoading && (
-            <div className="space-y-4">
-              <Skeleton className="ml-auto h-10 w-1/2" />
-              <Skeleton className="h-24 w-full" />
+            <div className="space-y-6" aria-busy="true" aria-label="Loading messages">
+              <div className="flex justify-end">
+                <Skeleton className="h-11 w-[46%] rounded-2xl rounded-br-md" />
+              </div>
+              <div className="flex gap-3">
+                <Skeleton className="h-8 w-8 shrink-0 rounded-xl" />
+                <div className="flex-1 space-y-2.5 pt-0.5">
+                  <Skeleton className="h-4 w-[82%]" />
+                  <Skeleton className="h-4 w-[64%]" />
+                  <Skeleton className="h-4 w-[40%]" />
+                </div>
+              </div>
+              <div className="flex justify-end">
+                <Skeleton className="h-10 w-[38%] rounded-2xl rounded-br-md opacity-70" />
+              </div>
             </div>
           )}
+
           {!isLoading && list.length === 0 && streamText === null && (
-            <p className="text-center text-muted-foreground">No messages yet. Say hello below.</p>
+            <div className="animate-fade-up flex flex-col items-center justify-center py-16 text-center">
+              <span className="relative">
+                <span
+                  className="absolute -inset-3 rounded-3xl bg-primary/20 blur-xl"
+                  aria-hidden="true"
+                />
+                <DestroMark className="relative h-14 w-14 rounded-2xl" />
+              </span>
+              <h2 className="font-display mt-5 text-xl font-semibold text-foreground">
+                Say hello to Destro
+              </h2>
+              <p className="mt-2 max-w-xs text-sm leading-relaxed text-muted-foreground">
+                This chat is a blank page. Ask anything below — or attach a text file to get
+                started.
+              </p>
+            </div>
           )}
-          {list.map((m, i) =>
-            m.role === "user" ? (
-              <div key={m.id} className="group flex flex-col items-end">
-                {editing === m.id ? (
-                  <div className="w-full max-w-[85%] space-y-2">
-                    <Textarea value={editVal} onChange={(e) => setEditVal(e.target.value)} autoFocus aria-label="Edit message" />
-                    <div className="flex justify-end gap-2">
-                      <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>Cancel</Button>
-                      <Button size="sm" onClick={() => saveEdit(m)}>Save & resend</Button>
+
+          {list.map((m, i) => {
+            if (m.role === "user") {
+              const parsed = parseMessageAttachments(m.content);
+              return (
+                <div key={m.id} className="group animate-message-in flex flex-col items-end">
+                  {editing === m.id ? (
+                    <div className="glass-card w-full max-w-[88%] space-y-3 rounded-2xl p-3.5">
+                      {parsed.attachments.length > 0 && (
+                        <div className="flex flex-wrap gap-1.5">
+                          {parsed.attachments.map((a, idx) => (
+                            <span
+                              key={`${a.name}-${idx}`}
+                              className="inline-flex items-center gap-1.5 rounded-lg border border-primary/25 bg-primary/10 px-2 py-1 text-[11px] font-medium text-primary-glow"
+                            >
+                              <FileText className="h-3 w-3" /> {a.name}
+                            </span>
+                          ))}
+                        </div>
+                      )}
+                      <Textarea
+                        value={editVal}
+                        onChange={(e) => setEditVal(e.target.value)}
+                        autoFocus
+                        aria-label="Edit message"
+                        placeholder={
+                          parsed.attachments.length
+                            ? "Add a note about these files…"
+                            : "Edit your message…"
+                        }
+                        className="min-h-[80px] bg-surface/70"
+                      />
+                      <div className="flex justify-end gap-2">
+                        <Button size="sm" variant="ghost" onClick={() => setEditing(null)}>
+                          Cancel
+                        </Button>
+                        <Button
+                          size="sm"
+                          onClick={() => void saveEdit(m)}
+                          disabled={!formatMessageWithAttachments(editVal, parsed.attachments)}
+                        >
+                          Save &amp; resend
+                        </Button>
+                      </div>
                     </div>
-                  </div>
-                ) : (
-                  <>
-                    <div className="max-w-[85%] whitespace-pre-wrap rounded-2xl rounded-br-md bg-user-bubble px-4 py-2.5 text-[15px] text-user-bubble-foreground">
-                      {m.content}
-                    </div>
-                    {!streaming && m.id !== "pending" && (
-                      <button onClick={() => { setEditVal(m.content); setEditing(m.id); }} className="mt-1 flex items-center gap-1 text-xs text-muted-foreground opacity-0 hover:text-foreground focus:opacity-100 group-hover:opacity-100" aria-label="Edit message">
-                        <Pencil className="h-3 w-3" />Edit
-                      </button>
-                    )}
-                  </>
-                )}
-              </div>
-            ) : (
-              <AssistantMsg key={m.id} content={m.content} canRegenerate={!streaming && i === lastAssistantIdx && streamText === null} onRegenerate={() => run("regenerate")} />
-            ),
-          )}
+                  ) : (
+                    <>
+                      <div className="max-w-[86%] rounded-2xl rounded-br-md border border-primary/25 bg-user-bubble px-4 py-2.5 text-[15px] leading-relaxed text-user-bubble-foreground shadow-[inset_0_1px_0_rgb(255_255_255/0.05),0_12px_30px_-18px_rgb(var(--primary-rgb)/0.55)]">
+                        {parsed.attachments.length > 0 && (
+                          <div className="mb-2 flex flex-wrap gap-1.5">
+                            {parsed.attachments.map((a, idx) => (
+                              <span
+                                key={`${a.name}-${idx}`}
+                                className="inline-flex max-w-[220px] items-center gap-1.5 rounded-lg border border-primary/30 bg-primary/15 px-2 py-1 text-[11px] font-semibold text-primary-glow"
+                                title={a.name}
+                              >
+                                <FileText className="h-3 w-3 shrink-0" />
+                                <span className="truncate">{a.name}</span>
+                              </span>
+                            ))}
+                          </div>
+                        )}
+                        {parsed.text && <div className="whitespace-pre-wrap">{parsed.text}</div>}
+                      </div>
+                      {!streaming && m.id !== "pending" && (
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setEditVal(parsed.text || (parsed.attachments.length ? "" : m.content));
+                            setEditing(m.id);
+                          }}
+                          className="hover-reveal mt-1.5 flex cursor-pointer items-center gap-1 rounded-lg px-1.5 py-0.5 text-[11px] font-medium text-muted-foreground hover:bg-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                          aria-label="Edit message"
+                        >
+                          <Pencil className="h-3 w-3" /> Edit
+                        </button>
+                      )}
+                    </>
+                  )}
+                </div>
+              );
+            }
+            return (
+              <AssistantMsg
+                key={m.id}
+                content={m.content}
+                canRegenerate={!streaming && i === lastAssistantIdx && streamText === null}
+                onRegenerate={() => run("regenerate")}
+              />
+            );
+          })}
+
           {streamText !== null && (
-            <div className="flex gap-3">
-              <DestroMark className="mt-0.5 h-7 w-7 shrink-0" />
+            <div className="animate-message-in flex gap-3">
+              <AssistantAvatar />
               <div className="min-w-0 flex-1">
                 {streamText ? (
-                  <Markdown>{streamText}</Markdown>
+                  <div className="animate-fade-in rounded-2xl rounded-tl-md border border-border/70 bg-card/55 px-4 py-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] backdrop-blur-[2px]">
+                    <Markdown>{streamText}</Markdown>
+                    <span className="stream-caret" aria-hidden="true" />
+                  </div>
                 ) : (
-                  <div className="flex gap-1 py-3" aria-label="Destro is thinking">
-                    {[0, 1, 2].map((d) => (
-                      <span key={d} className="h-2 w-2 animate-bounce rounded-full bg-primary" style={{ animationDelay: `${d * 150}ms` }} />
-                    ))}
+                  <div className="glass-card inline-flex rounded-2xl rounded-tl-md px-4 py-3.5">
+                    <ThinkingOrb size={44} />
                   </div>
                 )}
               </div>
             </div>
           )}
-          <div ref={bottomRef} />
         </div>
       </div>
-      <Composer onSend={(t) => run("send", t)} onStop={() => abortRef.current?.abort()} streaming={streaming} model={model} onModel={setModel} autoFocus />
+
+      {!atBottom && (streaming || list.length > 0) && (
+        <button
+          type="button"
+          onClick={jumpToLatest}
+          className="animate-pop-in absolute bottom-3 left-1/2 z-10 inline-flex -translate-x-1/2 cursor-pointer items-center gap-1.5 rounded-full border border-primary/35 bg-popover/90 px-3.5 py-1.5 text-xs font-semibold text-foreground shadow-[0_12px_30px_-12px_rgb(0_0_0/0.9),0_0_22px_-10px_rgb(var(--primary-rgb)/0.8)] backdrop-blur-md transition-[transform,color,border-color,box-shadow] duration-200 hover:border-primary/70 hover:text-primary-glow active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
+          <ArrowDown className="h-3.5 w-3.5" />
+          {streaming ? "New reply — jump to latest" : "Jump to latest"}
+        </button>
+      )}
+
+      <Composer
+        onSend={(t) => void run("send", t)}
+        onStop={() => abortRef.current?.abort()}
+        streaming={streaming}
+        model={model}
+        onModel={setModel}
+        autoFocus
+      />
     </div>
   );
 }
 
-function AssistantMsg({ content, canRegenerate, onRegenerate }: { content: string; canRegenerate: boolean; onRegenerate: () => void }) {
-  const [copied, setCopied] = useState(false);
+function AssistantAvatar() {
   return (
-    <div className="group flex gap-3">
-      <DestroMark className="mt-0.5 h-7 w-7 shrink-0" />
+    <span className="relative mt-0.5 block h-8 w-8 shrink-0" aria-hidden="true">
+      <span className="absolute inset-0 rounded-xl bg-primary/25 blur-md" />
+      <DestroMark className="relative h-8 w-8 rounded-xl" />
+    </span>
+  );
+}
+
+function AssistantMsg({
+  content,
+  canRegenerate,
+  onRegenerate,
+}: {
+  content: string;
+  canRegenerate: boolean;
+  onRegenerate: () => void;
+}) {
+  const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
+  function copy() {
+    const done = () => {
+      setCopied(true);
+      if (timer.current) window.clearTimeout(timer.current);
+      timer.current = window.setTimeout(() => setCopied(false), 1600);
+    };
+    if (!navigator.clipboard?.writeText) {
+      toast.error("Clipboard access isn't available in this browser.");
+      return;
+    }
+    navigator.clipboard
+      .writeText(content)
+      .then(done)
+      .catch(() => toast.error("Couldn't copy the reply."));
+  }
+
+  const actionClass =
+    "inline-flex h-7 cursor-pointer items-center gap-1 rounded-lg px-1.5 text-[11px] font-medium text-muted-foreground transition-[color,background-color,transform] duration-200 hover:bg-accent hover:text-foreground active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring";
+
+  return (
+    <div className="group animate-message-in flex gap-3">
+      <AssistantAvatar />
       <div className="min-w-0 flex-1">
-        <Markdown>{content}</Markdown>
-        <div className="mt-2 flex gap-1 text-muted-foreground opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
-          <button
-            onClick={() => navigator.clipboard.writeText(content).then(() => { setCopied(true); setTimeout(() => setCopied(false), 1500); })}
-            className="rounded p-1.5 hover:bg-muted hover:text-foreground"
-            aria-label="Copy reply"
-          >
-            {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        <div className="rounded-2xl rounded-tl-md border border-border/70 bg-card/55 px-4 py-3 shadow-[inset_0_1px_0_rgb(255_255_255/0.04)] backdrop-blur-[2px]">
+          <Markdown>{content}</Markdown>
+        </div>
+        <div className="hover-reveal mt-1.5 flex gap-1 pl-1 text-muted-foreground">
+          <button type="button" onClick={copy} className={actionClass} aria-label="Copy reply">
+            {copied ? (
+              <span className="animate-pop-in inline-flex items-center gap-1 text-primary-glow">
+                <Check className="h-3.5 w-3.5" /> Copied
+              </span>
+            ) : (
+              <>
+                <Copy className="h-3.5 w-3.5" /> Copy
+              </>
+            )}
           </button>
           {canRegenerate && (
-            <button onClick={onRegenerate} className="rounded p-1.5 hover:bg-muted hover:text-foreground" aria-label="Regenerate reply">
-              <RefreshCw className="h-3.5 w-3.5" />
+            <button
+              type="button"
+              onClick={onRegenerate}
+              className={`${actionClass} group/regen`}
+              aria-label="Regenerate reply"
+            >
+              <RefreshCw className="h-3.5 w-3.5 transition-transform duration-300 group-hover/regen:rotate-90" />{" "}
+              Regenerate
             </button>
           )}
         </div>

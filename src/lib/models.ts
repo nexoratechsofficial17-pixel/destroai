@@ -10,4 +10,9 @@ export function isModelTier(v: unknown): v is ModelTier {
   return typeof v === "string" && v in MODEL_TIERS;
 }
 
-export const MAX_MESSAGE_CHARS = 32000;
+/**
+ * Per-message character cap for the text portion (image payloads excluded).
+ * Raised from 32k so extracted document text fits in a single message;
+ * history context is separately bounded in the chat route.
+ */
+export const MAX_MESSAGE_CHARS = 200_000;

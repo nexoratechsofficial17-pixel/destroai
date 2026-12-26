@@ -1,10 +1,12 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { ResearchEvent } from "./types";
+import type { BrowsingDepth } from "./browsing";
 
 export async function streamResearchSession(
   sessionId: string,
   onEvent: (event: ResearchEvent) => void,
   signal: AbortSignal,
+  depth: BrowsingDepth = "deep",
 ): Promise<void> {
   const { data } = await supabase.auth.getSession();
   const token = data.session?.access_token;
@@ -15,7 +17,7 @@ export async function streamResearchSession(
     response = await fetch("/api/research", {
       method: "POST",
       headers: { "content-type": "application/json", authorization: `Bearer ${token}` },
-      body: JSON.stringify({ sessionId }),
+      body: JSON.stringify({ sessionId, depth }),
       signal,
     });
   } catch (error) {

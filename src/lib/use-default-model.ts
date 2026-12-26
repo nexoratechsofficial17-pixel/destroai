@@ -10,5 +10,11 @@ export function useModelChoice(initial?: string) {
   useEffect(() => {
     if (!touched && data && isModelTier(data.default_model)) setModel(data.default_model);
   }, [data, touched]);
-  return [model, (m: ModelTier) => { setTouched(true); setModel(m); }] as const;
+  return [
+    model,
+    (m: ModelTier) => {
+      setTouched(true);
+      setModel(m);
+    },
+  ] as const;
 }

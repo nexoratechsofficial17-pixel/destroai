@@ -1,7 +1,10 @@
 /** Removes [n] citations that don't refer to a fetched source (1..count). Supports [1, 3] lists. */
 export function sanitizeCitations(text: string, count: number): string {
   return text.replace(/\[(\d+(?:\s*,\s*\d+)*)\]/g, (_all, inner: string) => {
-    const ok = inner.split(",").map((s) => Number(s.trim())).filter((n) => Number.isInteger(n) && n >= 1 && n <= count);
+    const ok = inner
+      .split(",")
+      .map((s) => Number(s.trim()))
+      .filter((n) => Number.isInteger(n) && n >= 1 && n <= count);
     return ok.length ? `[${[...new Set(ok)].join(", ")}]` : "";
   });
 }
@@ -20,7 +23,15 @@ export function validateDisagreements(raw: unknown, count: number): Disagreement
     const clean = sides
       .map((s) => ({
         position: typeof s?.position === "string" ? s.position.slice(0, 400) : "",
-        sources: Array.isArray(s?.sources) ? [...new Set((s.sources as unknown[]).map(Number).filter((n) => Number.isInteger(n) && n >= 1 && n <= count))] : [],
+        sources: Array.isArray(s?.sources)
+          ? [
+              ...new Set(
+                (s.sources as unknown[])
+                  .map(Number)
+                  .filter((n) => Number.isInteger(n) && n >= 1 && n <= count),
+              ),
+            ]
+          : [],
       }))
       .filter((s) => s.position && s.sources.length);
     if (clean.length >= 2) out.push({ claim: claim.slice(0, 300), sides: clean });

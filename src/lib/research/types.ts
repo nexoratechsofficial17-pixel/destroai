@@ -11,6 +11,9 @@ export type ResearchSource = {
   dateReason: string | null;
   snippet: string;
   subQuestion: string;
+  retrievedAt?: string;
+  contentKind?: "page" | "snippet";
+  excerpt?: string;
 };
 
 export type ResearchEvent =

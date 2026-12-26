@@ -1,0 +1,76 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="6" y1="2" x2="58" y2="62" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#122748"/>
+      <stop offset="0.55" stop-color="#0A1428"/>
+      <stop offset="1" stop-color="#04070F"/>
+    </linearGradient>
+    <radialGradient id="tileGlow" cx="0" cy="0" r="1" gradientUnits="userSpaceOnUse" gradientTransform="translate(18 12) rotate(52) scale(46)">
+      <stop offset="0" stop-color="#1677FF" stop-opacity="0.42"/>
+      <stop offset="0.6" stop-color="#1677FF" stop-opacity="0.08"/>
+      <stop offset="1" stop-color="#1677FF" stop-opacity="0"/>
+    </radialGradient>
+    <linearGradient id="edge" x1="4" y1="4" x2="60" y2="60" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#45B6FF" stop-opacity="0.75"/>
+      <stop offset="0.45" stop-color="#1E3354" stop-opacity="0.9"/>
+      <stop offset="1" stop-color="#1677FF" stop-opacity="0.45"/>
+    </linearGradient>
+    <linearGradient id="shell" x1="14" y1="10" x2="54" y2="54" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.24" stop-color="#D9EEFF"/>
+      <stop offset="0.48" stop-color="#8FCBFF"/>
+      <stop offset="0.72" stop-color="#2E8FFF"/>
+      <stop offset="1" stop-color="#1057D6"/>
+    </linearGradient>
+    <linearGradient id="counter" x1="32" y1="20" x2="32" y2="45" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#071528"/>
+      <stop offset="0.6" stop-color="#081A33"/>
+      <stop offset="1" stop-color="#0C2F5C"/>
+    </linearGradient>
+    <linearGradient id="peakLight" x1="32" y1="24" x2="22" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#FFFFFF"/>
+      <stop offset="0.42" stop-color="#BFE6FF"/>
+      <stop offset="1" stop-color="#2F8BF0"/>
+    </linearGradient>
+    <linearGradient id="peakMid" x1="37" y1="26" x2="39" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#7CC8FF"/>
+      <stop offset="0.55" stop-color="#1E6FE0"/>
+      <stop offset="1" stop-color="#0B2A5A"/>
+    </linearGradient>
+    <linearGradient id="peakBack" x1="24" y1="34" x2="24" y2="46" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#2C6FCC"/>
+      <stop offset="1" stop-color="#0A2347"/>
+    </linearGradient>
+    <linearGradient id="ring" x1="8" y1="46" x2="56" y2="20" gradientUnits="userSpaceOnUse">
+      <stop offset="0" stop-color="#45B6FF" stop-opacity="0.15"/>
+      <stop offset="0.35" stop-color="#45B6FF"/>
+      <stop offset="0.72" stop-color="#1677FF"/>
+      <stop offset="1" stop-color="#7C5CFF"/>
+    </linearGradient>
+    <radialGradient id="starGlow" cx="0.5" cy="0.5" r="0.5">
+      <stop offset="0" stop-color="#E6F6FF" stop-opacity="0.9"/>
+      <stop offset="0.45" stop-color="#45B6FF" stop-opacity="0.35"/>
+      <stop offset="1" stop-color="#45B6FF" stop-opacity="0"/>
+    </radialGradient>
+    <clipPath id="counterClip">
+      <path d="M22 20H33C40 20 45.2 25 45.2 32C45.2 39 40 44 33 44H15Z"/>
+    </clipPath>
+  </defs>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#tile)"/>
+  <rect x="1" y="1" width="62" height="62" rx="16" fill="url(#tileGlow)"/>
+  <rect x="1.5" y="1.5" width="61" height="61" rx="15.5" stroke="url(#edge)" stroke-width="1"/>
+  <ellipse cx="32" cy="33" rx="27" ry="8.5" transform="rotate(-25 32 33)" stroke="url(#ring)" stroke-width="1.6" stroke-opacity="0.32"/>
+  <path d="M19 11H33C45 11 54 20 54 32C54 44 45 53 33 53H7Z" fill="url(#shell)" stroke="#C9E8FF" stroke-opacity="0.55" stroke-width="0.6" stroke-linejoin="round"/>
+  <path d="M22 20H33C40 20 45.2 25 45.2 32C45.2 39 40 44 33 44H15Z" fill="url(#counter)"/>
+  <g clip-path="url(#counterClip)">
+    <path d="M16 46L23.5 35.5L27.5 39.5L31 34L36 42L38.5 38.5L44 46Z" fill="url(#peakBack)"/>
+    <path d="M20 46L32.5 24.5L37.8 33.4L40.4 30.8L47 46Z" fill="url(#peakMid)"/>
+    <path d="M32.5 24.5L20 46H26.2L29.4 39.6L31.4 37.2Z" fill="url(#peakLight)"/>
+    <path d="M32.5 24.5L37.8 33.4L34.6 33.1L32.2 30.6L30.6 31.5Z" fill="#FFFFFF" fill-opacity="0.75"/>
+    <rect x="14" y="41" width="32" height="5" fill="#1677FF" fill-opacity="0.22"/>
+  </g>
+  <circle cx="32.4" cy="23.6" r="7.4" fill="url(#starGlow)"/>
+  <path d="M32.4 16.2L33.65 22.35L39.8 23.6L33.65 24.85L32.4 31L31.15 24.85L25 23.6L31.15 22.35Z" fill="#F2FAFF"/>
+  <path d="M55.6 25.4A27 8.5 -25 0 1 8.6 45.2" stroke="url(#ring)" stroke-width="2.3" stroke-linecap="round"/>
+  <circle cx="55.4" cy="25.7" r="1.45" fill="#EAF7FF"/>
+</svg>

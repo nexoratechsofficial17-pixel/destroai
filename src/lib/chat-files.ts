@@ -34,16 +34,28 @@ export function validateChatFiles(files: readonly ChatFileCandidate[]): string |
 }
 
 export function sanitizeUploadFilename(name: string): string {
-  const cleaned = name.normalize("NFKC").replace(/[^a-zA-Z0-9._-]+/g, "_").replace(/^\.+/, "").slice(-100);
+  const cleaned = name
+    .normalize("NFKC")
+    .replace(/[^a-zA-Z0-9._-]+/g, "_")
+    .replace(/^\.+/, "")
+    .slice(-100);
   return cleaned || "attachment";
 }
 
 export function isChatAttachmentRef(value: unknown, userId: string): value is ChatAttachmentRef {
   if (!value || typeof value !== "object") return false;
   const ref = value as Record<string, unknown>;
-  if (typeof ref["path"] !== "string" || typeof ref["name"] !== "string" || typeof ref["type"] !== "string" || typeof ref["size"] !== "number") return false;
-  if (!(ref["type"] in CHAT_FILE_TYPES) || ref["size"] <= 0 || ref["size"] > MAX_CHAT_FILE_BYTES) return false;
-  if (ref["name"].length > 120 || ref["name"].includes("/") || ref["name"].includes("\\")) return false;
+  if (
+    typeof ref["path"] !== "string" ||
+    typeof ref["name"] !== "string" ||
+    typeof ref["type"] !== "string" ||
+    typeof ref["size"] !== "number"
+  )
+    return false;
+  if (!(ref["type"] in CHAT_FILE_TYPES) || ref["size"] <= 0 || ref["size"] > MAX_CHAT_FILE_BYTES)
+    return false;
+  if (ref["name"].length > 120 || ref["name"].includes("/") || ref["name"].includes("\\"))
+    return false;
   const prefix = `${userId}/`;
   if (!ref["path"].startsWith(prefix)) return false;
   const leaf = ref["path"].slice(prefix.length);
@@ -52,8 +64,13 @@ export function isChatAttachmentRef(value: unknown, userId: string): value is Ch
 
 export function hasExpectedFileSignature(type: ChatFileType, bytes: Uint8Array): boolean {
   if (type === "application/pdf") return new TextDecoder().decode(bytes.slice(0, 5)) === "%PDF-";
-  if (type === "image/png") return [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
+  if (type === "image/png")
+    return [137, 80, 78, 71, 13, 10, 26, 10].every((v, i) => bytes[i] === v);
   if (type === "image/jpeg") return bytes[0] === 255 && bytes[1] === 216 && bytes[2] === 255;
-  if (type === "image/webp") return new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" && new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP";
+  if (type === "image/webp")
+    return (
+      new TextDecoder().decode(bytes.slice(0, 4)) === "RIFF" &&
+      new TextDecoder().decode(bytes.slice(8, 12)) === "WEBP"
+    );
   return false;
 }

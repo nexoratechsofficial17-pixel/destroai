@@ -3,7 +3,7 @@ import remarkGfm from "remark-gfm";
 import remarkMath from "remark-math";
 import rehypeKatex from "rehype-katex";
 import rehypeHighlight from "rehype-highlight";
-import { useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 import "katex/dist/katex.min.css";
 import "highlight.js/styles/github-dark.css";
@@ -11,20 +11,47 @@ import "highlight.js/styles/github-dark.css";
 function Pre({ children }: { children?: ReactNode }) {
   const ref = useRef<HTMLPreElement>(null);
   const [copied, setCopied] = useState(false);
+  const timer = useRef<number | null>(null);
+
+  useEffect(
+    () => () => {
+      if (timer.current) window.clearTimeout(timer.current);
+    },
+    [],
+  );
+
   return (
-    <div className="group relative">
+    <div className="group/code group relative">
       <button
         type="button"
-        aria-label="Copy code"
+        aria-label={copied ? "Code copied" : "Copy code"}
         onClick={() => {
-          navigator.clipboard.writeText(ref.current?.innerText ?? "").then(() => {
-            setCopied(true);
-            setTimeout(() => setCopied(false), 1500);
-          });
+          navigator.clipboard
+            .writeText(ref.current?.innerText ?? "")
+            .then(() => {
+              setCopied(true);
+              if (timer.current) window.clearTimeout(timer.current);
+              timer.current = window.setTimeout(() => setCopied(false), 1600);
+            })
+            .catch(() => {
+              /* clipboard permission denied — leave the button state unchanged */
+            });
         }}
-        className="absolute right-2 top-2 rounded-md border border-border bg-card p-1.5 text-muted-foreground opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-foreground"
+        className={`hover-reveal absolute right-2.5 top-2.5 inline-flex cursor-pointer items-center gap-1.5 rounded-lg border px-2 py-1 text-[11px] font-semibold backdrop-blur-md transition-[opacity,color,background-color,border-color,transform] duration-200 active:scale-95 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring ${
+          copied
+            ? "border-primary/50 bg-primary/20 text-primary-glow"
+            : "border-border bg-card/85 text-muted-foreground hover:border-primary/50 hover:text-foreground"
+        }`}
       >
-        {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+        {copied ? (
+          <span className="animate-pop-in inline-flex items-center gap-1.5">
+            <Check className="h-3 w-3" /> Copied
+          </span>
+        ) : (
+          <>
+            <Copy className="h-3 w-3" /> Copy
+          </>
+        )}
       </button>
       <pre ref={ref}>{children}</pre>
     </div>
@@ -40,7 +67,9 @@ export function Markdown({ children }: { children: string }) {
         components={{
           pre: Pre,
           a: ({ href, children }) => (
-            <a href={href} target="_blank" rel="noopener noreferrer nofollow">{children}</a>
+            <a href={href} target="_blank" rel="noopener noreferrer nofollow">
+              {children}
+            </a>
           ),
         }}
       >

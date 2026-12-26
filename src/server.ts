@@ -44,13 +44,25 @@ function isH3SwallowedErrorBody(body: string): boolean {
   }
 }
 
+function isInterruptedRequest(error: unknown, request: Request): boolean {
+  if (request.signal.aborted) return true;
+  if (!(error instanceof Error)) return false;
+  return error.message === "aborted" && /abortIncoming|node:internal\/http\/server/.test(error.stack ?? "");
+}
+
+function interruptedResponse(): Response {
+  return new Response(null, { status: 499 });
+}
+
 export default {
   async fetch(request: Request, env: unknown, ctx: unknown) {
     try {
       const handler = await getServerEntry();
       const response = await handler.fetch(request, env, ctx);
+      if (request.signal.aborted) return interruptedResponse();
       return await normalizeCatastrophicSsrResponse(response);
     } catch (error) {
+      if (isInterruptedRequest(error, request)) return interruptedResponse();
       console.error(error);
       return new Response(renderErrorPage(), {
         status: 500,

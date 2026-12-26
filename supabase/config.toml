@@ -1,1 +1,12 @@
 project_id = "qrgpgpzctzijcvgqwtzk"
+
+[auth]
+enable_signup = true
+
+# Email confirmation disabled: new users are signed in immediately after
+# sign-up (no confirmation email required). Trade-off: an account can be
+# created with any email-shaped string — acceptable for this app's threat model.
+[auth.email]
+enable_signup = true
+enable_confirmations = false
+mailer_autoconfirm = true
