@@ -1,5 +1,6 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { ModelTier } from "./models";
+import type { ChatToolMode } from "./chat-tools";
 
 /** Streams an assistant reply. Calls onText with each new chunk. Throws Error with a friendly message. */
 export async function streamReply(opts: {
@@ -7,6 +8,7 @@ export async function streamReply(opts: {
   content?: string;
   mode: "send" | "regenerate";
   model: ModelTier;
+  toolMode?: ChatToolMode;
   signal: AbortSignal;
   onText: (t: string) => void;
   /** Project instructions for this conversation, if any (additive). */
@@ -29,6 +31,7 @@ export async function streamReply(opts: {
         content: opts.content,
         mode: opts.mode,
         model: opts.model,
+        ...(opts.toolMode ? { toolMode: opts.toolMode } : {}),
         ...(opts.projectContext ? { projectContext: opts.projectContext } : {}),
         ...(opts.language ? { language: opts.language } : {}),
         ...(opts.messages ? { messages: opts.messages } : {}),

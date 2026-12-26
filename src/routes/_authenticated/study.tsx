@@ -2,6 +2,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useState } from "react";
 import { ArrowLeft, BookOpen } from "lucide-react";
 import { STUDY_CARDS } from "@/lib/study-cards";
+import { StudyTutor } from "@/components/study-tutor";
 import { StudySessionManager, type EducationalLevel, type Subject, type StudySession, type QuizQuestion } from "@/lib/study-mode";
 
 export const Route = createFileRoute("/_authenticated/study")({
@@ -71,7 +72,8 @@ function StudyPage() {
   return <div className="mx-auto w-full max-w-4xl overflow-y-auto px-4 py-8">
     <Link to="/chat" className="inline-flex items-center gap-2 text-sm text-muted-foreground"><ArrowLeft className="h-4 w-4" /> Back to chats</Link>
     <h1 className="mt-5 flex items-center gap-3 font-display text-3xl font-semibold"><BookOpen /> Study Mode</h1>
-    <p className="mt-2 text-sm text-muted-foreground">Review starter flashcards and test your understanding.</p>
+    <p className="mt-2 text-sm text-muted-foreground">Study with an AI tutor, review flashcards and test your understanding.</p>
+    <StudyTutor subject={subject} level={level} />
     <div className="mt-6 grid gap-5 lg:grid-cols-[260px_1fr]">
       <aside className="glass-card space-y-4 rounded-2xl p-4">
         <label className="block text-sm">Subject

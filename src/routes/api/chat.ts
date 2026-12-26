@@ -186,14 +186,24 @@ export const Route = createFileRoute("/api/chat")({
           system +=
             "\n\nThe conversation includes attached files or images. When you refer to their contents, cite the source location when available (e.g. [Page 3], [Slide 2], [Sheet: Sales]) so the user can find it.";
 
-        const latestQuestion = trimmed.filter((m) => m.role === "user").at(-1)?.content ?? "";
-        if (needsLiveSearch(latestQuestion)) {
+        const latestContent = trimmed.filter((m) => m.role === "user").at(-1)?.content ?? "";
+        const latestQuestion = parseMessageAttachments(latestContent).text;
+        if (body.toolMode === "school") {
+          system += "\n\nSchool tutor mode is enabled. Teach the requested topic at the learner's level. Use clear explanations, worked examples, and a short practice question when helpful. Follow the learner's requested format, including quizzes or flashcards.";
+        }
+          if (body.toolMode === "documents") {
+            system += "\n\nDocument Studio is enabled. Use the attached document text to answer the user's question. Compare documents when requested, identify relevant passages and their file names, and flag missing evidence. Ask for an attachment if none is available.";
+          }
+          if (body.toolMode === "workflow") {
+            system += "\n\nSmart workflow is enabled. Complete the requested research and document analysis using the available evidence. Summarize findings with links to sources and finish with actionable Markdown checklist items using - [ ] when useful. Distinguish completed work from suggested next steps.";
+          }
+          if (((body.toolMode === "web" || body.toolMode === "workflow") && latestQuestion) || needsLiveSearch(latestQuestion)) {
           try {
             const pages = await webSearchPages(latestQuestion.slice(0, 2000), 3);
             const evidence = pages.map((p, i) =>
               `[${i + 1}] ${p.title} (${p.url})\n${p.markdown.slice(0, 2500)}`,
             ).join("\n\n");
-            system += `\n\nLive search results retrieved ${new Date().toISOString()}. Use these excerpts as evidence for the current question. Cite supporting URLs as Markdown links. If evidence is incomplete, say so.\n${evidence}`;
+              system += `\n\nLive search results retrieved ${new Date().toISOString()}. You have live search evidence for this turn. Use these excerpts to answer the question and cite supporting URLs as Markdown links. Distinguish verified schedules from unknown details.\n${evidence}`;
           } catch {
             system += "\n\nLive search was unavailable for this question. Explain that current information could not be verified.";
           }

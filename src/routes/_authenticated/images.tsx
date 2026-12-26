@@ -73,6 +73,8 @@ function ImagesPage() {
   const [prompt, setPrompt] = useState("");
   const [aspect, setAspect] = useState<ImageAspectRatio>("1:1");
   const [count, setCount] = useState(1);
+  const [provider, setProvider] = useState<"auto" | "comfy">("auto");
+  const [localHost, setLocalHost] = useState(false);
   const [reference, setReference] = useState<{
     dataUrl: string;
     mimeType: string;
@@ -83,6 +85,9 @@ function ImagesPage() {
   const refFileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
+    const local = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
+    setLocalHost(local);
+    if (local) setProvider("comfy");
     let alive = true;
     supabase.auth.getUser().then(({ data }) => {
       if (!alive) return;
@@ -125,6 +130,7 @@ function ImagesPage() {
           prompt: finalPrompt,
           count,
           aspectRatio: aspect,
+          provider,
           ...(reference
             ? { referenceImage: { mimeType: reference.mimeType, data: reference.data } }
             : {}),
@@ -211,6 +217,19 @@ function ImagesPage() {
           </div>
 
           <div className="mt-4 flex flex-wrap items-end gap-3">
+              <div className="space-y-2">
+                <Label>Image provider</Label>
+                <Select value={provider} disabled={generating} onValueChange={(v) => {
+                  setProvider(v as "auto" | "comfy");
+                  if (v === "comfy") setReference(null);
+                }}>
+                  <SelectTrigger className="w-[170px]" aria-label="Image provider"><SelectValue /></SelectTrigger>
+                  <SelectContent>
+                    {localHost && <SelectItem value="comfy">ComfyUI local</SelectItem>}
+                    <SelectItem value="auto">Hosted (automatic)</SelectItem>
+                  </SelectContent>
+                </Select>
+              </div>
             <div className="space-y-2">
               <Label>Aspect ratio</Label>
               <Select
@@ -265,7 +284,7 @@ function ImagesPage() {
                 <Button
                   type="button"
                   variant="outline"
-                  disabled={generating}
+                    disabled={generating || provider === "comfy"}
                   onClick={() => refFileRef.current?.click()}
                   className="gap-1.5"
                 >
@@ -291,7 +310,10 @@ function ImagesPage() {
             </Button>
           </div>
 
-          {reference && (
+            {provider === "comfy" && <p className="mt-3 text-xs text-muted-foreground">
+              Local mode uses ComfyUI at 127.0.0.1:8188 and an installed checkpoint. Text-to-image only.
+            </p>}
+            {reference && (
             <div className="animate-fade-in mt-4 flex items-center gap-3 rounded-xl border border-border bg-surface/60 p-3">
               <img
                 src={reference.dataUrl}

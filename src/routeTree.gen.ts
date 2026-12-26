@@ -26,6 +26,7 @@ import { Route as ApiChatRouteImport } from './routes/api/chat'
 import { Route as ApiCodegenRouteImport } from './routes/api/codegen'
 import { Route as ApiImagesRouteImport } from './routes/api/images'
 import { Route as ApiResearchRouteImport } from './routes/api/research'
+import { Route as ApiWisprRouteImport } from './routes/api/wispr'
 import { Route as AuthenticatedChatIndexRouteImport } from './routes/_authenticated/chat.index'
 import { Route as AuthenticatedChatIdRouteImport } from './routes/_authenticated/chat.$id'
 
@@ -113,6 +114,11 @@ const ApiResearchRoute = ApiResearchRouteImport.update({
   path: '/api/research',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiWisprRoute = ApiWisprRouteImport.update({
+  id: '/api/wispr',
+  path: '/api/wispr',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AuthenticatedChatIndexRoute = AuthenticatedChatIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -141,6 +147,7 @@ export interface FileRoutesByFullPath {
   '/api/codegen': typeof ApiCodegenRoute
   '/api/images': typeof ApiImagesRoute
   '/api/research': typeof ApiResearchRoute
+  '/api/wispr': typeof ApiWisprRoute
   '/chat/$id': typeof AuthenticatedChatIdRoute
   '/chat/': typeof AuthenticatedChatIndexRoute
 }
@@ -160,6 +167,7 @@ export interface FileRoutesByTo {
   '/api/codegen': typeof ApiCodegenRoute
   '/api/images': typeof ApiImagesRoute
   '/api/research': typeof ApiResearchRoute
+  '/api/wispr': typeof ApiWisprRoute
   '/chat/$id': typeof AuthenticatedChatIdRoute
   '/chat': typeof AuthenticatedChatIndexRoute
 }
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   '/api/codegen': typeof ApiCodegenRoute
   '/api/images': typeof ApiImagesRoute
   '/api/research': typeof ApiResearchRoute
+  '/api/wispr': typeof ApiWisprRoute
   '/_authenticated/chat/$id': typeof AuthenticatedChatIdRoute
   '/_authenticated/chat/': typeof AuthenticatedChatIndexRoute
 }
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/api/codegen'
     | '/api/images'
     | '/api/research'
+    | '/api/wispr'
     | '/chat/$id'
     | '/chat/'
   fileRoutesByTo: FileRoutesByTo
@@ -223,6 +233,7 @@ export interface FileRouteTypes {
     | '/api/codegen'
     | '/api/images'
     | '/api/research'
+    | '/api/wispr'
     | '/chat/$id'
     | '/chat'
   id:
@@ -244,6 +255,7 @@ export interface FileRouteTypes {
     | '/api/codegen'
     | '/api/images'
     | '/api/research'
+    | '/api/wispr'
     | '/_authenticated/chat/$id'
     | '/_authenticated/chat/'
   fileRoutesById: FileRoutesById
@@ -257,6 +269,7 @@ export interface RootRouteChildren {
   ApiCodegenRoute: typeof ApiCodegenRoute
   ApiImagesRoute: typeof ApiImagesRoute
   ApiResearchRoute: typeof ApiResearchRoute
+  ApiWisprRoute: typeof ApiWisprRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -380,6 +393,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiResearchRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/wispr': {
+      id: '/api/wispr'
+      path: '/api/wispr'
+      fullPath: '/api/wispr'
+      preLoaderRoute: typeof ApiWisprRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_authenticated/chat/': {
       id: '/_authenticated/chat/'
       path: '/'
@@ -446,6 +466,7 @@ const rootRouteChildren: RootRouteChildren = {
   ApiCodegenRoute: ApiCodegenRoute,
   ApiImagesRoute: ApiImagesRoute,
   ApiResearchRoute: ApiResearchRoute,
+  ApiWisprRoute: ApiWisprRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

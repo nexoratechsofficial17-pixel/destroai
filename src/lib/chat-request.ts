@@ -1,4 +1,5 @@
 import { isModelTier, type ModelTier } from "./models";
+import { isChatToolMode, type ChatToolMode } from "./chat-tools";
 
 /** Shared DTO for POST /api/chat. Browser-safe: no secrets, no server-only imports. */
 export type ChatRequestBody = {
@@ -12,6 +13,7 @@ export type ChatRequestBody = {
   messages?: ChatMessage[];
   /** Preferred reply language code (e.g. "hi", "te"); validated against the allowlist in the route. */
   language?: string;
+  toolMode?: ChatToolMode;
 };
 
 export type ChatMessage = {
@@ -43,6 +45,7 @@ export function parseChatRequestBody(raw: string): ChatRequestBody | null {
     model: b["model"],
   };
   if (typeof b["content"] === "string") body.content = b["content"];
+  if (isChatToolMode(b["toolMode"])) body.toolMode = b["toolMode"];
   if (typeof b["projectContext"] === "string" && b["projectContext"].trim())
     body.projectContext = b["projectContext"].trim().slice(0, 4000);
   if (typeof b["language"] === "string" && b["language"].trim() && b["language"].trim().length <= 8)

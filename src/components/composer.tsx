@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ChangeEvent } from "react";
 import { ArrowUp, ClipboardPaste, FileText, Mic, Paperclip, Square, X } from "lucide-react";
 import { toast } from "sonner";
 import { MAX_MESSAGE_CHARS, MODEL_TIERS, type ModelTier } from "@/lib/models";
+import { isChatToolMode, selectChatTool, type ChatToolMode } from "@/lib/chat-tools";
 import {
   formatBytes,
   formatMessageWithAttachments,
@@ -19,6 +20,7 @@ import {
 } from "@/lib/file-intelligence";
 import { supabase } from "@/integrations/supabase/client";
 import { useSpeechInput } from "@/hooks/use-speech";
+import { useWisprDictation } from "@/hooks/use-wispr-dictation";
 import {
   Select,
   SelectContent,
@@ -81,7 +83,7 @@ function formatClock(totalSeconds: number): string {
 }
 
 export function Composer(props: {
-  onSend: (text: string) => void;
+  onSend: (text: string, toolMode: ChatToolMode) => void;
   onStop: () => void;
   streaming: boolean;
   model: ModelTier;
@@ -89,6 +91,26 @@ export function Composer(props: {
   autoFocus?: boolean;
 }) {
   const [text, setText] = useState("");
+  const [toolMode, setToolMode] = useState<ChatToolMode>(() => {
+    try {
+      const saved = localStorage.getItem("destro-chat-tool");
+      return isChatToolMode(saved) ? saved : "auto";
+    } catch {
+      return "auto";
+    }
+  });
+  function changeToolMode(mode: ChatToolMode) {
+    setToolMode(mode);
+    selectChatTool(mode);
+  }
+  useEffect(() => {
+    const onChange = (event: Event) => {
+      const mode = (event as CustomEvent<unknown>).detail;
+      if (isChatToolMode(mode)) setToolMode(mode);
+    };
+    window.addEventListener("destro-chat-tool-change", onChange);
+    return () => window.removeEventListener("destro-chat-tool-change", onChange);
+  }, []);
   const [attachments, setAttachments] = useState<Draft[]>([]);
   const attachmentsRef = useRef<Draft[]>([]);
   const [elapsed, setElapsed] = useState(0);
@@ -110,6 +132,12 @@ export function Composer(props: {
     onTranscript: (transcript) => setText(voiceBaseRef.current + transcript),
     onError: (message) => toast.error(message),
   });
+  const wispr = useWisprDictation({
+    onText: (transcript) => setText(voiceBaseRef.current + transcript),
+    onError: (message) => toast.error(message),
+  });
+  const listening = speech.listening || wispr.recording;
+  const stopVoice = () => { if (wispr.recording) wispr.stop(); else speech.stop(); };
 
   useEffect(() => {
     if (!props.streaming) ref.current?.focus();
@@ -123,27 +151,28 @@ export function Composer(props: {
   }, [text]);
 
   useEffect(() => {
-    if (!speech.listening) {
+    if (!listening) {
       setElapsed(0);
       return;
     }
     setElapsed(0);
     const timer = window.setInterval(() => setElapsed((s) => s + 1), 1000);
     return () => window.clearInterval(timer);
-  }, [speech.listening]);
+  }, [listening]);
 
   // Keep voice text anchored to whatever the user had typed before recording.
   useEffect(() => {
-    if (!speech.listening) return;
+    if (!listening) return;
     const base = voiceBaseRef.current;
     if (!base) return;
     setText((current) => (current.startsWith(base) ? current : base + current));
-  }, [speech.listening]);
+  }, [listening]);
 
   function send() {
     if (!canSend) return;
-    if (speech.listening) speech.stop();
-    props.onSend(built);
+    if (listening) { stopVoice(); return; }
+    if (wispr.transcribing) return;
+    props.onSend(built, toolMode);
     setText("");
     setAttachments([]);
   }
@@ -278,14 +307,14 @@ export function Composer(props: {
   }
 
   function toggleVoice() {
-    if (speech.listening) {
-      speech.stop();
+    if (listening) {
+      stopVoice();
       return;
     }
     if (props.streaming) return;
     const base = text.length && !/\s$/.test(text) ? `${text} ` : text;
     voiceBaseRef.current = base;
-    const started = speech.start();
+    const started = wispr.configured ? (void wispr.start(), true) : speech.start();
     if (started) {
       setText(base);
       ref.current?.focus();
@@ -309,7 +338,7 @@ export function Composer(props: {
           aria-hidden="true"
         />
 
-        {speech.listening && (
+        {listening && (
           <div className="animate-fade-in mx-1 mb-2 flex items-center gap-2.5 rounded-xl border border-primary/30 bg-primary/10 px-3 py-2">
             <span className="relative flex h-2.5 w-2.5" aria-hidden="true">
               <span className="absolute inline-flex h-full w-full animate-ping rounded-full bg-primary-glow opacity-60" />
@@ -330,7 +359,7 @@ export function Composer(props: {
             </span>
             <button
               type="button"
-              onClick={speech.stop}
+                onClick={stopVoice}
               className="ml-auto rounded-lg border border-border bg-card/70 px-2.5 py-1 text-xs font-semibold text-foreground transition hover:border-primary/50 hover:text-primary-glow"
             >
               Done
@@ -396,7 +425,7 @@ export function Composer(props: {
             }
           }}
           placeholder={
-            speech.listening ? "Speak now — your words appear here…" : "Ask Destro anything…"
+            wispr.transcribing ? "Transcribing with Wispr Flow…" : listening ? "Speak now…" : "Ask Destro anything…"
           }
           aria-label="Message Destro AI"
           className="block max-h-[240px] w-full resize-none bg-transparent px-2.5 py-2 text-[15px] leading-relaxed text-foreground outline-none placeholder:text-muted-foreground/75"
@@ -435,6 +464,20 @@ export function Composer(props: {
               </DropdownMenuContent>
             </DropdownMenu>
 
+            <Select value={toolMode} onValueChange={(v) => {
+              if (isChatToolMode(v)) changeToolMode(v);
+            }} disabled={props.streaming}>
+              <SelectTrigger className="h-8 w-auto gap-1.5 rounded-full px-3 text-xs" aria-label="Chat tools">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="auto">Auto tools</SelectItem>
+                <SelectItem value="web">Live web</SelectItem>
+                  <SelectItem value="school">Study tutor</SelectItem>
+                  <SelectItem value="documents">Document Studio</SelectItem>
+                  <SelectItem value="workflow">Smart workflow</SelectItem>
+              </SelectContent>
+            </Select>
             <Select value={props.model} onValueChange={(v) => props.onModel(v as ModelTier)}>
               <SelectTrigger
                 className="h-8 w-auto gap-1.5 rounded-full border-border/80 bg-surface/70 px-3 text-xs font-semibold text-foreground/90 hover:border-primary/50"
@@ -468,18 +511,18 @@ export function Composer(props: {
             <button
               type="button"
               onClick={toggleVoice}
-              disabled={!speech.supported || props.streaming}
-              aria-label={speech.listening ? "Stop voice input" : "Start voice input"}
-              aria-pressed={speech.listening}
+                disabled={(!wispr.configured && !speech.supported) || props.streaming || wispr.transcribing}
+                aria-label={listening ? "Stop voice input" : "Start voice input"}
+                aria-pressed={listening}
               title={
-                !speech.supported
+                  wispr.configured ? "Wispr Flow dictation" : !speech.supported
                   ? "Voice input isn't supported in this browser (try Chrome, Edge or Safari)"
                   : speech.listening
                     ? "Stop voice input"
                     : "Speak your message"
               }
               className={`group flex h-9 w-9 items-center justify-center rounded-full transition-[color,background-color,transform,box-shadow] duration-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:cursor-not-allowed disabled:opacity-35 ${
-                speech.listening
+                  listening
                   ? "bg-primary/20 text-primary-glow shadow-[0_0_0_1px_rgb(var(--primary-rgb)/0.45),0_0_20px_-4px_rgb(var(--primary-rgb)/0.7)]"
                   : "text-muted-foreground hover:scale-105 hover:bg-accent hover:text-foreground active:scale-95"
               }`}

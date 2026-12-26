@@ -1,6 +1,7 @@
-import { Link, useNavigate, useParams } from "@tanstack/react-router";
+import { Link, useNavigate, useParams, useRouterState } from "@tanstack/react-router";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent, type ReactNode } from "react";
+import { selectChatTool, type ChatToolMode } from "@/lib/chat-tools";
 import { toast } from "sonner";
 import {
   ChevronDown,
@@ -135,6 +136,12 @@ export function ChatSidebar({
 }: ChatSidebarProps) {
   const qc = useQueryClient();
   const navigate = useNavigate();
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  function chooseChatTool(mode: ChatToolMode, event: MouseEvent<HTMLAnchorElement>) {
+    selectChatTool(mode);
+    if (pathname === "/chat" || pathname.startsWith("/chat/")) event.preventDefault();
+    onNavigate?.();
+  }
   const params = useParams({ strict: false }) as { id?: string };
   const { data, isLoading, error } = useQuery(conversationsQuery);
   const [q, setQ] = useState("");
@@ -270,17 +277,6 @@ export function ChatSidebar({
           </button>
         </RailTip>
 
-        <RailTip label="Destro Search">
-          <Link
-            to="/research"
-            onClick={onNavigate}
-            aria-label="Destro Search Intelligence"
-            className={railButton}
-          >
-            <Search className={railIcon} />
-          </Link>
-        </RailTip>
-
         <RailTip label="Study Mode">
           <Link
             to="/study"
@@ -292,14 +288,9 @@ export function ChatSidebar({
           </Link>
         </RailTip>
 
-        <RailTip label="Browsing Agent">
-          <Link to="/agent" onClick={onNavigate} aria-label="Browsing Agent" className={railButton}>
+        <RailTip label="Web browsing">
+          <Link to="/chat" onClick={(event) => chooseChatTool("web", event)} aria-label="Web browsing" className={railButton}>
             <Telescope className={railIcon} />
-          </Link>
-        </RailTip>
-        <RailTip label="School Mode">
-          <Link to="/school" onClick={onNavigate} aria-label="School Mode" className={railButton}>
-            <BookOpen className={railIcon} />
           </Link>
         </RailTip>
 
@@ -314,12 +305,6 @@ export function ChatSidebar({
           >
             <MessagesSquare className={railIcon} />
           </button>
-        </RailTip>
-
-        <RailTip label="Research">
-          <Link to="/research" onClick={onNavigate} aria-label="Research" className={railButton}>
-            <Telescope className={railIcon} />
-          </Link>
         </RailTip>
 
         <RailTip label="Projects">
@@ -535,32 +520,9 @@ export function ChatSidebar({
       </div>
 
       <div className="px-3 pb-3">
-        <Link to="/agent" onClick={onNavigate}
+        <Link to="/chat" onClick={(event) => chooseChatTool("web", event)}
           className="group mb-2 flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-surface/50 px-3.5 py-2.5 text-[13px] font-medium hover:bg-sidebar-accent">
-          <Telescope className="h-4 w-4 text-primary-glow" /> Browsing Agent
-        </Link>
-        <Link to="/school" onClick={onNavigate}
-          className="group mb-2 flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-surface/50 px-3.5 py-2.5 text-[13px] font-medium hover:bg-sidebar-accent">
-          <BookOpen className="h-4 w-4 text-primary-glow" /> School Mode
-        </Link>
-        <Link
-          to="/research"
-          onClick={onNavigate}
-          className="group flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-surface/50 px-3.5 py-2.5 text-[13px] font-medium text-sidebar-foreground/90 transition-[background-color,border-color] duration-200 hover:border-primary/40 hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Telescope className="h-4 w-4 text-primary-glow transition-transform duration-200 group-hover:scale-110" />
-          Research
-          <span className="ml-auto rounded-full bg-primary/15 px-1.5 py-px text-[10px] font-semibold text-primary-glow">
-            LIVE
-          </span>
-        </Link>
-        <Link
-          to="/research"
-          onClick={onNavigate}
-          className="group mt-2 flex items-center gap-2.5 rounded-xl border border-sidebar-border bg-surface/50 px-3.5 py-2.5 text-[13px] font-medium text-sidebar-foreground/90 transition-[background-color,border-color] duration-200 hover:border-primary/40 hover:bg-sidebar-accent hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
-        >
-          <Search className="h-4 w-4 shrink-0 text-primary-glow transition-transform duration-200 group-hover:scale-110" />
-          Destro Search
+          <Telescope className="h-4 w-4 text-primary-glow" /> Web browsing
         </Link>
         <Link
           to="/study"

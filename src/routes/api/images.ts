@@ -8,8 +8,8 @@ import {
   type ReferenceImage,
 } from "@/lib/gemini-image.server";
 import { parseGeminiKeys } from "@/lib/gemini.server";
-import { generateChatCompletion, GatewayError } from "@lovable.dev/ai-gateway";
-import { MODEL_TIERS } from "@/lib/models";
+import { generateLovableImages } from "@/lib/lovable-image.server";
+import { generateComfyImages } from "@/lib/comfy-image.server";
 
 /**
  * POST /api/images — text-to-image and image-to-image (reference edit).
@@ -46,6 +46,7 @@ export const Route = createFileRoute("/api/images")({
           count?: unknown;
           aspectRatio?: unknown;
           referenceImage?: unknown;
+          provider?: unknown;
         };
         try {
           body = await request.json();
@@ -84,65 +85,44 @@ export const Route = createFileRoute("/api/images")({
           referenceImage = { mimeType: ref.mimeType, data: ref.data.replace(/\s/g, "") };
         }
 
-        if (!parseGeminiKeys().length)
-          return json(
-            502,
-            "Image generation is not configured on the server yet. Add GEMINI_API_KEY to .env and restart.",
-          );
-
         const supabase = userClient(token);
         const { data: userData, error: userErr } = await supabase.auth.getUser(token);
         if (userErr || !userData.user)
           return json(401, "Your session expired. Please sign in again.");
 
-        // Try Lovable gateway first (when LOVABLE_API_KEY is configured) —
-        // no local installation needed; works purely via API, like Claude.
-        let raw = "";
-        let lastError: unknown;
         const lovableKey = process.env["LOVABLE_API_KEY"]?.trim();
-        if (lovableKey) {
+        const input = {
+          prompt,
+          count,
+          ...(aspectRatio ? { aspectRatio } : {}),
+          referenceImage,
+        };
+        if (body.provider === "comfy") {
           try {
-            const res = (await generateChatCompletion({
-              model: MODEL_TIERS.balanced.slug,
-              messages: [
-                { role: "system" as const, content: "You are an AI artist. Output only a data URL of a generated image in the format DATA_URL_HERE — no explanations, no markdown, no commentary. The image should match the user's prompt exactly." },
-                { role: "user" as const, content: prompt },
-              ],
-            } as never));
-            // Type-safe extract of the first choice's text content
-            const choices = (res as any)?.choices;
-            if (choices && Array.isArray(choices)) {
-              const first = choices[0];
-              raw = (first && first.message && first.message.content) ? String(first.message.content) : "";
-            }
-          } catch (e) {
-            lastError = e;
+            const images = await generateComfyImages(input, request.signal);
+            return Response.json({ images, requested: count });
+          } catch (error) {
+            if (request.signal.aborted) return json(408, "Image generation was canceled.");
+            return json(502, error instanceof Error ? error.message : "Local generation failed.");
           }
         }
-        if (!raw) {
-          // Fall back to Gemini (quota-dependent, may 429)
+        if (lovableKey) {
           try {
-            const images = await generateGeminiImages({
-              prompt,
-              count,
-              ...(aspectRatio ? { aspectRatio } : {}),
-              referenceImage,
-            });
+            const images = await generateLovableImages(input, request.signal);
             return Response.json({ images, requested: count });
-          } catch (e) {
-            console.error("image generation failed", e);
-            const message =
-              e instanceof Error && e.message
-                ? e.message
-                : "Image generation failed. Please try again.";
-            return json(502, message);
+          } catch {
+            if (request.signal.aborted) return json(408, "Image generation was canceled.");
+            if (!parseGeminiKeys().length) {
+              return json(502, "The image provider could not generate an image. Please check AI availability or try again later.");
+            }
           }
-        } else {
-          // Lovable succeeded — its text should be a data URL
-          if (!raw.startsWith("data:")) {
-            return json(502, "Lovable gateway returned unexpected format.");
-          }
-          return Response.json({ images: [{ dataUrl: raw, mimeType: "image/png" }], requested: count });
+        }
+        try {
+          const images = await generateGeminiImages(input);
+          return Response.json({ images, requested: count });
+        } catch (error) {
+          const message = error instanceof Error ? error.message : "Image generation failed. Please try again.";
+          return json(502, message);
         }
       },
     },

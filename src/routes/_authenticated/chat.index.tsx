@@ -11,6 +11,7 @@ import { NeuralSpinner } from "@/components/thinking-orb";
 import { WorkspacePulse } from "@/components/workspace-pulse";
 import { profileQuery } from "@/lib/queries";
 import { useModelChoice } from "@/lib/use-default-model";
+import type { ChatToolMode } from "@/lib/chat-tools";
 
 const FUN = [
   {
@@ -62,7 +63,7 @@ function NewChat() {
     setHeroPhase("run");
   }, []);
 
-  async function start(text: string) {
+  async function start(text: string, toolMode: ChatToolMode = "auto") {
     if (starting) return;
     setStarting(text);
     try {
@@ -87,7 +88,7 @@ function NewChat() {
         return;
       }
       try {
-        sessionStorage.setItem(`destro-pending:${data.id}`, JSON.stringify({ text, model }));
+        sessionStorage.setItem(`destro-pending:${data.id}`, JSON.stringify({ text, model, toolMode }));
       } catch {
         /* storage unavailable — still open the chat */
       }
@@ -160,9 +161,9 @@ function NewChat() {
           </div>
 
           <Composer
-            onSend={async (text: string) => {
+              onSend={async (text, toolMode) => {
               if (!text.trim()) return;
-              await start(text);
+                await start(text, toolMode);
             }}
             onStop={() => {}}
             streaming={!!starting}

@@ -6,6 +6,9 @@ describe("browsing intent", () => {
     expect(needsLiveSearch("What is the latest Python version?")).toBe(true);
     expect(needsLiveSearch("What is the weather in Delhi today?")).toBe(true);
     expect(needsLiveSearch("Who won the cricket match yesterday?")).toBe(true);
+    expect(needsLiveSearch("research what matches are there in womens cricket")).toBe(true);
+    expect(needsLiveSearch("What matches are there in women's cricket?")).toBe(true);
+    expect(needsLiveSearch("Show upcoming cricket fixtures")).toBe(true);
   });
   it("leaves general explanations to the assistant", () => {
     expect(needsLiveSearch("Explain photosynthesis")).toBe(false);
