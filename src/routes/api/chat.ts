@@ -11,6 +11,8 @@ import { parseChatRequestBody } from "@/lib/chat-request";
 import { geminiPieces, parseGeminiKeys } from "@/lib/gemini.server";
 import { needsLiveSearch } from "@/lib/research/browsing";
 import { webSearchPages } from "@/lib/research/web-search.server";
+import { FirecrawlError } from "@/lib/research/firecrawl.server";
+import { formatSearchSources, type ChatSearchSource } from "@/lib/research/chat-sources";
 import {
   extractEmbeddedImages,
   parseMessageAttachments,
@@ -197,15 +199,21 @@ export const Route = createFileRoute("/api/chat")({
           if (body.toolMode === "workflow") {
             system += "\n\nSmart workflow is enabled. Complete the requested research and document analysis using the available evidence. Summarize findings with links to sources and finish with actionable Markdown checklist items using - [ ] when useful. Distinguish completed work from suggested next steps.";
           }
-          if (((body.toolMode === "web" || body.toolMode === "workflow") && latestQuestion) || needsLiveSearch(latestQuestion)) {
+        let searchSources: ChatSearchSource[] = [];
+        let searchNotice = "";
+        if (((body.toolMode === "web" || body.toolMode === "workflow") && latestQuestion) || needsLiveSearch(latestQuestion)) {
           try {
-            const pages = await webSearchPages(latestQuestion.slice(0, 2000), 3);
+            const pages = await webSearchPages(latestQuestion.slice(0, 2000), 3, request.signal);
+            searchSources = pages.map(({ title, url }) => ({ title: title.slice(0, 160), url }));
             const evidence = pages.map((p, i) =>
               `[${i + 1}] ${p.title} (${p.url})\n${p.markdown.slice(0, 2500)}`,
             ).join("\n\n");
-              system += `\n\nLive search results retrieved ${new Date().toISOString()}. You have live search evidence for this turn. Use these excerpts to answer the question and cite supporting URLs as Markdown links. Distinguish verified schedules from unknown details.\n${evidence}`;
-          } catch {
-            system += "\n\nLive search was unavailable for this question. Explain that current information could not be verified.";
+              system += `\n\nLive search results retrieved ${new Date().toISOString()}. You have live search evidence for this turn. Use these excerpts to answer the question and cite supporting sources using [n] numbers. The app adds the source links. Distinguish verified schedules from unknown details.\n${evidence}`;
+          } catch (e) {
+            if (request.signal.aborted) throw e;
+            const detail = e instanceof FirecrawlError ? e.message : "Live search was unavailable.";
+            searchNotice = detail;
+            system += `\n\n${detail} Explain that current information could not be verified.`;
           }
         }
 
@@ -289,6 +297,16 @@ export const Route = createFileRoute("/api/chat")({
                 controller.enqueue(encoder.encode(`\n\n\u0000ERR:${gatewayMessage(e)}`));
               }
             }
+            if (full.trim() && searchNotice && !failed) {
+              const notice = `\n\n*Live search unavailable: ${searchNotice}*`;
+              full += notice;
+              controller.enqueue(encoder.encode(notice));
+            }
+            if (full.trim() && searchSources.length && !failed) {
+              const links = formatSearchSources(searchSources);
+              full += links;
+              controller.enqueue(encoder.encode(links));
+            }
             if (full.trim()) {
               const { error } = await supabase.from("messages").insert({
                 conversation_id: convo.id,
@@ -342,7 +360,11 @@ export const Route = createFileRoute("/api/chat")({
         });
 
         return new Response(out, {
-          headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-cache" },
+          headers: {
+            "content-type": "text/plain; charset=utf-8",
+            "cache-control": "no-cache",
+            ...(searchSources.length ? { "x-destro-search-sources": encodeURIComponent(JSON.stringify(searchSources)) } : {}),
+          },
         });
       },
     },

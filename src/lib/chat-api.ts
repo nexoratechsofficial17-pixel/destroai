@@ -1,6 +1,7 @@
 import { supabase } from "@/integrations/supabase/client";
 import type { ModelTier } from "./models";
 import type { ChatToolMode } from "./chat-tools";
+import type { ChatSearchSource } from "./research/chat-sources";
 
 /** Streams an assistant reply. Calls onText with each new chunk. Throws Error with a friendly message. */
 export async function streamReply(opts: {
@@ -11,6 +12,7 @@ export async function streamReply(opts: {
   toolMode?: ChatToolMode;
   signal: AbortSignal;
   onText: (t: string) => void;
+  onSources?: (sources: ChatSearchSource[]) => void;
   /** Project instructions for this conversation, if any (additive). */
   projectContext?: string;
   /** Preferred reply language code, e.g. "hi" (additive). */
@@ -45,6 +47,13 @@ export async function streamReply(opts: {
   if (!res.ok || !res.body) {
     const j = (await res.json().catch(() => null)) as { error?: string } | null;
     throw new Error(j?.error ?? "Something went wrong. Please try again.");
+  }
+  const sourceHeader = res.headers.get("x-destro-search-sources");
+  if (sourceHeader && opts.onSources) {
+    try {
+      const sources: unknown = JSON.parse(decodeURIComponent(sourceHeader));
+      if (Array.isArray(sources)) opts.onSources(sources.filter((s): s is ChatSearchSource => typeof s?.title === "string" && typeof s?.url === "string"));
+    } catch { /* Ignore malformed optional metadata. */ }
   }
   const reader = res.body.getReader();
   const dec = new TextDecoder();

@@ -1,20 +1,11 @@
-import type { WebPage } from "./firecrawl.server";
+import { searchAndFetch, type WebPage } from "./firecrawl.server";
+import { isSafePublicUrl } from "./url-safety";
 import { geminiModelCandidates, parseGeminiKeys } from "@/lib/gemini.server";
 
-/**
- * Keyless fallback web search for Deep Research, used when Firecrawl isn't
- * configured:
- *   1. Gemini grounded search (`google_search` tool) — real Google results
- *      with titles/URLs, when the project's search quota allows.
- *   2. Bing HTML results page — parsed server-side (redirect links decoded).
- * Either way, result pages are fetched and reduced to readable text so the
- * research writer works from actual page content, not just snippets.
- */
-
+/** Search with Firecrawl first, then bounded snippet-only fallbacks. */
 const UA =
   "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0 Safari/537.36";
 const FETCH_TIMEOUT_MS = 8000;
-const MAX_PAGE_CHARS = 6000;
 
 export type SearchResult = { url: string; title: string; snippet: string };
 
@@ -70,7 +61,7 @@ export function decodeBingHref(href: string): string {
     if (!u) return href;
     // Bing encodes the target as base64url with a 2-char ("a1") prefix.
     const b64 = u.replace(/^a1/, "").replace(/-/g, "+").replace(/_/g, "/");
-    const decoded = Buffer.from(b64, "base64").toString("utf8");
+    const decoded = new TextDecoder().decode(Uint8Array.from(atob(b64), (c) => c.charCodeAt(0)));
     return decoded.startsWith("http") ? decoded : href;
   } catch {
     return href;
@@ -95,43 +86,11 @@ export function parseBingResults(html: string, limit: number): SearchResult[] {
   return results;
 }
 
-async function fetchPageText(url: string): Promise<string> {
-  const res = await fetch(url, {
-    headers: { "user-agent": UA, accept: "text/html,application/xhtml+xml" },
-    redirect: "follow",
-    signal: AbortSignal.timeout(FETCH_TIMEOUT_MS),
-  });
-  if (!res.ok) throw new Error(`Page fetch failed (${res.status})`);
-  const html = await res.text();
-  return htmlToText(html).slice(0, MAX_PAGE_CHARS);
-}
-
-async function resultsToPages(results: SearchResult[]): Promise<WebPage[]> {
-  return Promise.all(
-    results.map(async (r) => {
-      let markdown = r.snippet;
-      let contentKind: "page" | "snippet" = "snippet";
-      try {
-        const fetched = await fetchPageText(r.url);
-        if (fetched.length > r.snippet.length) {
-          markdown = fetched;
-          contentKind = "page";
-        }
-      } catch {
-        // Snippet-only page: still usable evidence, clearly bounded.
-      }
-      return {
-        url: r.url,
-        title: r.title,
-        markdown,
-        metadata: {
-          ...(contentKind === "snippet" && r.snippet ? { description: r.snippet } : {}),
-          contentKind,
-          retrievedAt: new Date().toISOString(),
-        },
-      } satisfies WebPage;
-    }),
-  );
+function resultsToPages(results: SearchResult[]): WebPage[] {
+  return results.filter((r) => isSafePublicUrl(r.url) && r.snippet.trim()).map((r) => ({
+    url: r.url, title: r.title, markdown: r.snippet,
+    metadata: { contentKind: "snippet", retrievedAt: new Date().toISOString() },
+  }));
 }
 
 /** Gemini grounded search via the `google_search` tool. Throws when quota/config blocks it. */
@@ -165,17 +124,21 @@ async function geminiGroundingResults(query: string, limit: number): Promise<Sea
           candidates?: {
             groundingMetadata?: {
               groundingChunks?: { web?: { uri?: string; title?: string } }[];
+              groundingSupports?: { segment?: { text?: string }; groundingChunkIndices?: number[] }[];
             };
           }[];
         };
         const chunks = data.candidates?.[0]?.groundingMetadata?.groundingChunks ?? [];
         const results: SearchResult[] = [];
         const seen = new Set<string>();
-        for (const c of chunks) {
+        for (const [index, c] of chunks.entries()) {
           const uri = c.web?.uri;
           if (!uri || seen.has(uri) || results.length >= limit) continue;
           seen.add(uri);
-          results.push({ url: uri, title: c.web?.title ?? uri, snippet: "" });
+          const snippet = (data.candidates?.[0]?.groundingMetadata?.groundingSupports ?? [])
+            .filter((support) => support.groundingChunkIndices?.includes(index))
+            .map((support) => support.segment?.text ?? "").join(" ").slice(0, 1500);
+          if (snippet) results.push({ url: uri, title: c.web?.title ?? uri, snippet });
         }
         if (results.length) return results;
         lastError = new Error("Gemini search returned no grounded sources.");
@@ -204,21 +167,27 @@ export async function bingSearchResults(query: string, limit: number): Promise<S
   return results;
 }
 
-/**
- * Search the web and return readable pages. Bing HTML is tried first (fast,
- * no key needed, working from this deployment's egress today); Gemini
- * grounded search is the second fallback when Bing is blocked/throttled.
- * (Firecrawl, when configured, is tried by the research route before both.)
- */
-export async function webSearchPages(query: string, limit: number): Promise<WebPage[]> {
+/** Search for readable evidence, preferring the configured Firecrawl connection. */
+export async function webSearchPages(query: string, limit: number, signal?: AbortSignal): Promise<WebPage[]> {
+  let primaryError: unknown;
+  try {
+    return await searchAndFetch(query, limit, signal);
+  } catch (e) {
+    if (signal?.aborted) throw e;
+    primaryError = e;
+  }
   let results: SearchResult[];
   try {
     results = await bingSearchResults(query, limit);
   } catch {
-    results = await geminiGroundingResults(query, limit);
+    try {
+      results = await geminiGroundingResults(query, limit);
+    } catch {
+      throw primaryError;
+    }
   }
-  const pages = await resultsToPages(results);
+  const pages = resultsToPages(results);
   const usable = pages.filter((p) => p.markdown.trim().length > 0);
-  if (!usable.length) throw new Error("No readable web pages were found for this search.");
+  if (!usable.length) throw primaryError ?? new Error("No readable web pages were found for this search.");
   return usable;
 }

@@ -9,7 +9,7 @@ import type { Database, Json } from "@/integrations/supabase/types";
 import { MODEL_TIERS, type ModelTier } from "@/lib/models";
 import { geminiPieces, geminiText, parseGeminiKeys } from "@/lib/gemini.server";
 import { webSearchPages } from "@/lib/research/web-search.server";
-import { searchAndFetch, FirecrawlError, type WebPage } from "@/lib/research/firecrawl.server";
+import { FirecrawlError, type WebPage } from "@/lib/research/firecrawl.server";
 import { classifySource } from "@/lib/research/source-trust";
 import { sanitizeCitations, validateDisagreements, extractJson } from "@/lib/research/citations";
 import type { ResearchEvent, ResearchSource } from "@/lib/research/types";
@@ -151,22 +151,13 @@ export const Route = createFileRoute("/api/research")({
               for (const sq of subs) {
                 if (sources.length >= MAX_SOURCES) break;
                 send({ type: "status", text: `Searching the web: ${sq}` });
-                let found: WebPage[] = [];
+                let found: WebPage[];
                 try {
-                  found = await searchAndFetch(sq, plan.resultsPerQuery, request.signal);
+                  found = await webSearchPages(sq, plan.resultsPerQuery, request.signal);
                 } catch (e) {
+                  if (request.signal.aborted) throw e;
                   lastErr = e;
-                  // Firecrawl not configured/reachable — fall back to the keyless
-                  // Gemini-grounded / Bing providers before giving up on this query.
-                  try {
-                    found = await webSearchPages(sq, plan.resultsPerQuery);
-                  } catch {
-                    found = [];
-                  }
-                  if (!found.length) {
-                    if (e instanceof FirecrawlError && e.status !== 500 && e.status !== 502) break;
-                    continue;
-                  }
+                  continue;
                 }
                 send({ type: "status", text: `Reviewing ${found.length} search results…` });
                 for (const p of found) {
