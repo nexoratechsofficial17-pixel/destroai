@@ -7,4 +7,5 @@
 - [ ] Add isolated secure code workspace
 - [ ] Add per-user Google Calendar and Notion integrations with confirmation for writes
 - [ ] Add automated checks, real-flow verification, and honest limitations/setup notes
+- [ ] Restore the homepage preview, landing intro, ambient visuals, and desktop cursor; verify Firecrawl search in chat and Deep Research
 - [x] Confirm Lovable Cloud connection and backend health; no separate Supabase connection is needed
